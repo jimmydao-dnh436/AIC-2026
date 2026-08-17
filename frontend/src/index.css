@@ -1,0 +1,101 @@
+/* ==========================================================================
+   AIC 2026 — Global CSS Design System
+   Light/Blue mode · Clean · Professional
+   ========================================================================== */
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap');
+
+/* --- Tokens --------------------------------------------------------------- */
+:root {
+  /* Nền sáng */
+  --bg-deep:        hsl(210,20%,96%);
+  --bg-base:        hsl(210,16%,98%);
+  --bg-surface:     hsl(0,0%,100%);
+  --bg-elevated:    hsl(210,18%,94%);
+  --bg-hover:       hsl(210,20%,90%);
+
+  /* Accent xanh dương */
+  --accent:         hsl(213,90%,52%);
+  --accent-dim:     hsl(213,75%,42%);
+  --accent-glow:    hsl(213,90%,52%,0.2);
+  --accent-subtle:  hsl(213,80%,94%);
+  --cyan:           hsl(199,90%,45%);
+
+  --success:        hsl(145,60%,40%);
+  --warning:        hsl(38,92%,50%);
+  --danger:         hsl(0,72%,52%);
+
+  --text-primary:   hsl(213,30%,12%);
+  --text-secondary: hsl(213,15%,40%);
+  --text-muted:     hsl(213,10%,58%);
+
+  --border:         hsl(213,20%,84%);
+  --border-dim:     hsl(213,15%,90%);
+
+  --glass-bg:       hsl(0,0%,100%,0.9);
+  --glass-border:   hsl(213,30%,82%,0.6);
+  --glass-blur:     blur(12px);
+
+  --font-sans: 'Inter', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', monospace;
+
+  --r-sm: 6px;  --r-md: 10px;  --r-lg: 16px;  --r-xl: 24px;  --r-full: 9999px;
+  --t-fast: .12s ease;  --t-base: .2s ease;  --t-slow: .35s ease;
+
+  /* Shadow */
+  --shadow-sm: 0 1px 3px hsl(213,20%,60%,.12), 0 1px 2px hsl(213,20%,60%,.08);
+  --shadow-md: 0 4px 16px hsl(213,20%,60%,.12), 0 2px 6px hsl(213,20%,60%,.08);
+  --shadow-lg: 0 8px 32px hsl(213,20%,60%,.16);
+}
+
+/* --- Reset ---------------------------------------------------------------- */
+*,*::before,*::after { box-sizing:border-box; margin:0; padding:0 }
+html { scroll-behavior:smooth }
+body {
+  font-family: var(--font-sans);
+  background: var(--bg-deep);
+  color: var(--text-primary);
+  min-height: 100vh;
+  overflow-x: hidden;
+}
+
+/* --- Antd overrides (light) ----------------------------------------------- */
+.ant-input, .ant-select-selector {
+  background:var(--bg-surface) !important;
+  border-color:var(--border) !important;
+  color:var(--text-primary) !important;
+  border-radius:var(--r-md) !important;
+}
+.ant-input:focus, .ant-input:hover, .ant-select-selector:hover {
+  border-color:var(--accent) !important;
+  box-shadow: 0 0 0 2px var(--accent-glow) !important;
+}
+.ant-select-item            { background:var(--bg-surface) !important; color:var(--text-primary) !important; }
+.ant-select-item-option-selected { background:var(--accent-subtle) !important; }
+.ant-btn-primary            { background:var(--accent) !important; border-color:var(--accent) !important; }
+
+/* Antd Table light */
+.ant-table { background:transparent !important; }
+.ant-table-thead > tr > th {
+  background:var(--bg-elevated) !important;
+  color:var(--text-secondary) !important;
+  border-color:var(--border) !important;
+  font-size:11px; text-transform:uppercase; letter-spacing:.05em; font-weight:600;
+}
+.ant-table-tbody > tr > td {
+  background:var(--bg-surface) !important;
+  border-color:var(--border-dim) !important;
+  vertical-align:top; padding:8px !important;
+}
+.ant-table-tbody > tr:hover > td { background:var(--accent-subtle) !important; }
+.ant-pagination .ant-pagination-item {
+  background:var(--bg-surface) !important; border-color:var(--border) !important;
+}
+.ant-pagination .ant-pagination-item a { color:var(--text-secondary) !important; }
+.ant-pagination .ant-pagination-item-active { border-color:var(--accent) !important; }
+.ant-pagination .ant-pagination-item-active a { color:var(--accent) !important; }
+
+/* --- Scrollbar ------------------------------------------------------------ */
+::-webkit-scrollbar { width:6px; height:6px }
+::-webkit-scrollbar-track { background:var(--bg-deep) }
+::-webkit-scrollbar-thumb { background:var(--border); border-radius:var(--r-full) }
+::-webkit-scrollbar-thumb:hover { background:var(--accent-dim) }

@@ -1,0 +1,205 @@
+import os
+import uuid
+import logging
+from typing import Optional, Any
+import numpy as np
+
+from qdrant_client import QdrantClient
+from qdrant_client.models import (
+    Distance, VectorParams, PointStruct, Filter, FieldCondition, MatchValue
+)
+
+logger = logging.getLogger(__name__)
+COLLECTION_NAME = "aic2026_keyframes"
+
+
+class QdrantVectorStore:
+    """Quản lý kết nối và thực hiện các thao tác tìm kiếm vector tương đồng trên Qdrant."""
+
+    def __init__(self, url: Optional[str] = None, api_key: Optional[str] = None):
+        """Khởi tạo cấu hình kết nối tới Qdrant Server hoặc Qdrant Cloud."""
+        self.url = url or os.getenv("QDRANT_URL", "http://localhost:6333")
+        self.api_key = api_key or os.getenv("QDRANT_API_KEY", None)
+        self.client: Optional[QdrantClient] = None
+        self._memory_vectors: dict[int, np.ndarray] = {}
+        self.connect()
+
+    def connect(self):
+        """Thiết lập kết nối tới Qdrant client và đảm bảo collection đã được tạo."""
+        try:
+            self.client = QdrantClient(url=self.url, api_key=self.api_key, timeout=10.0)
+            self.client.get_collections()
+            self._ensure_collection()
+            logger.info("Successfully connected to Qdrant at %s", self.url)
+        except Exception as e:
+            if not self.url.startswith("https://") and os.path.exists("./qdrant_storage"):
+                try:
+                    self.client = QdrantClient(path="./qdrant_storage")
+                    self._ensure_collection()
+                    logger.info("Connected to local Qdrant storage at ./qdrant_storage")
+                    return
+                except Exception as local_err:
+                    logger.warning("Could not open local Qdrant storage (%s)", local_err)
+            logger.warning("Could not connect to Qdrant at %s (%s). Using fallback in-memory vector store.", self.url, e)
+            self.client = None
+
+    def _ensure_collection(self):
+        """Đảm bảo collection tồn tại với Named Vectors: beit3 (1024d) + clip (1280d)."""
+        if not self.client:
+            return
+        try:
+            collections = [c.name for c in self.client.get_collections().collections]
+            if COLLECTION_NAME not in collections:
+                self.client.create_collection(
+                    collection_name=COLLECTION_NAME,
+                    vectors_config={
+                        "beit3": VectorParams(size=1024, distance=Distance.COSINE),
+                        "clip": VectorParams(size=1280, distance=Distance.COSINE),
+                    },
+                )
+                logger.info("Created Qdrant collection '%s' with Named Vectors: beit3(1024d) + clip(1280d)", COLLECTION_NAME)
+            else:
+                logger.info("Qdrant collection '%s' already exists.", COLLECTION_NAME)
+        except Exception as e:
+            logger.error("Failed to ensure Qdrant collection: %s", e)
+
+    def upsert_point(self, idx: int, vector: list[float], payload: Optional[dict[str, Any]] = None) -> bool:
+        """Nạp một vector keyframe và payload tương ứng vào collection Qdrant."""
+        payload = payload or {}
+        payload["idx"] = idx
+
+        if isinstance(vector, dict):
+            vec_data = vector
+        else:
+            vec_arr = np.array(vector, dtype=np.float32)
+            norm = np.linalg.norm(vec_arr)
+            if norm > 0:
+                vec_arr = vec_arr / norm
+            vec_data = {"beit3": vec_arr.tolist()}
+
+        if self.client:
+            try:
+                point_uuid = str(uuid.uuid5(uuid.NAMESPACE_DNS, f"frame_{idx}"))
+                self.client.upsert(
+                    collection_name=COLLECTION_NAME,
+                    points=[
+                        PointStruct(
+                            id=point_uuid,
+                            vector=vec_data,
+                            payload=payload,
+                        )
+                    ]
+                )
+                return True
+            except Exception as e:
+                logger.error("Failed to upsert point idx %d into Qdrant: %s", idx, e)
+                return False
+        else:
+            self._memory_vectors[idx] = np.array(vector, dtype=np.float32) if not isinstance(vector, dict) else list(vector.values())[0]
+            return True
+
+    def vector_search(
+        self,
+        query_vector: list[float],
+        k: int = 100,
+        video_id: Optional[str] = None,
+        model_name: str = "beit3",
+    ) -> list[tuple[int, float]]:
+        """Tìm kiếm ANN Cosine Similarity trên Qdrant theo Named Vector (beit3 hoặc clip)."""
+        q_vec = np.array(query_vector, dtype=np.float32)
+        norm = np.linalg.norm(q_vec)
+        if norm > 0:
+            q_vec = q_vec / norm
+        query_list = q_vec.tolist()
+
+        target_vector_name = model_name.lower()
+        if len(query_list) == 1280:
+            target_vector_name = "clip"
+        elif len(query_list) == 1024:
+            target_vector_name = "beit3"
+
+        if self.client:
+            try:
+                query_filter = None
+                if video_id:
+                    query_filter = Filter(
+                        must=[
+                            FieldCondition(key="video_id", match=MatchValue(value=video_id))
+                        ]
+                    )
+
+                try:
+                    if hasattr(self.client, "query_points"):
+                        res_obj = self.client.query_points(
+                            collection_name=COLLECTION_NAME,
+                            query=query_list,
+                            using=target_vector_name,
+                            query_filter=query_filter,
+                            limit=k,
+                        )
+                        results = res_obj.points
+                    else:
+                        results = self.client.search(
+                            collection_name=COLLECTION_NAME,
+                            query_vector=(target_vector_name, query_list),
+                            query_filter=query_filter,
+                            limit=k,
+                        )
+                except Exception:
+                    if hasattr(self.client, "query_points"):
+                        res_obj = self.client.query_points(
+                            collection_name=COLLECTION_NAME,
+                            query=query_list,
+                            query_filter=query_filter,
+                            limit=k,
+                        )
+                        results = res_obj.points
+                    else:
+                        results = self.client.search(
+                            collection_name=COLLECTION_NAME,
+                            query_vector=query_list,
+                            query_filter=query_filter,
+                            limit=k,
+                        )
+
+                res_tuples = []
+                for res in results:
+                    idx = res.payload.get("idx") if res.payload else None
+                    if idx is None:
+                        try:
+                            idx = int(res.id)
+                        except Exception:
+                            pass
+                    if idx is not None:
+                        res_tuples.append((int(idx), float(res.score)))
+                return res_tuples
+            except Exception as e:
+                logger.error("Qdrant vector search failed: %s", e)
+                return []
+        else:
+            scores = []
+            for idx, vec in self._memory_vectors.items():
+                if len(vec) == len(q_vec):
+                    sc = float(np.dot(vec, q_vec))
+                    scores.append((idx, sc))
+            scores.sort(key=lambda x: x[1], reverse=True)
+            return scores[:k]
+
+    def get_vector_by_idx(self, idx: int) -> Optional[list[float]]:
+        """Lấy vector embedding của một keyframe theo chỉ số idx."""
+        if self.client:
+            try:
+                point_uuid = str(uuid.uuid5(uuid.NAMESPACE_DNS, f"frame_{idx}"))
+                res = self.client.retrieve(
+                    collection_name=COLLECTION_NAME,
+                    ids=[point_uuid],
+                    with_vectors=True
+                )
+                if res and res[0].vector:
+                    return res[0].vector
+            except Exception as e:
+                logger.error("get_vector_by_idx failed: %s", e)
+                return None
+        elif idx in self._memory_vectors:
+            return self._memory_vectors[idx].tolist()
+        return None

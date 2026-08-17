@@ -1,0 +1,315 @@
+from typing import Any, Optional
+from fastapi import APIRouter, Depends, Request
+from dependency_injector.wiring import Provide, inject
+
+from app.container import Container
+from app.domain.enums.task_type import TaskType
+from app.application.services.vector_search_service import VectorSearchService
+from app.application.services.ocr_search_service import OCRSearchService
+from app.application.services.asr_search_service import ASRSearchService
+from app.application.services.similar_search_service import SimilarSearchService
+from app.application.services.hybrid_search_service import HybridSearchService
+from app.application.services.reranking_service import RerankingService
+from app.application.services.qa_answering_service import QAAnsweringService
+from app.application.services.trake_alignment_service import TRAKEAlignmentService
+from app.infrastructure.mongodb.mongo_repository import MongoMetadataRepository
+from app.infrastructure.qdrant.qdrant_vector_store import QdrantVectorStore
+
+router = APIRouter()
+
+
+@router.get("/health", tags=["system"])
+@router.get("/api/health", tags=["system"])
+def health() -> dict:
+    """Kiểm tra trạng thái hoạt động của hệ thống backend."""
+    return {"status": "ok", "ok": True}
+
+
+@router.get("/videos", tags=["utility"])
+@router.get("/api/videos", tags=["utility"])
+@inject
+def list_videos(
+    mongo_repo: MongoMetadataRepository = Depends(Provide[Container.mongo_repo]),
+) -> dict:
+    """Lấy danh sách tất cả các video_id có trong cơ sở dữ liệu."""
+    video_ids = mongo_repo.list_video_ids()
+    return {
+        "status": "ok",
+        "ok": True,
+        "video_ids": video_ids,
+        "data": {"video_ids": video_ids},
+        "total": len(video_ids)
+    }
+
+
+@router.post("/search", tags=["search"])
+@router.post("/api/search", tags=["search"])
+@inject
+async def search_main(
+    request: Request,
+    hybrid_service: HybridSearchService = Depends(Provide[Container.hybrid_search_service]),
+    vector_service: VectorSearchService = Depends(Provide[Container.vector_search_service]),
+    ocr_service: OCRSearchService = Depends(Provide[Container.ocr_search_service]),
+    asr_service: ASRSearchService = Depends(Provide[Container.asr_search_service]),
+    similar_service: SimilarSearchService = Depends(Provide[Container.similar_search_service]),
+    reranking_service: RerankingService = Depends(Provide[Container.reranking_service]),
+) -> dict:
+    """Xử lý tìm kiếm chính cho các bài toán KIS, QA và TRAKE qua Text, OCR, ASR hoặc Vector Similarity."""
+    data = await request.json() or {}
+
+    mode = data.get("mode", "text")
+    task_type_str = data.get("task_type", "kis").lower()
+
+    try:
+        task_type = TaskType(task_type_str)
+    except ValueError:
+        task_type = TaskType.KIS
+
+    query_text = data.get("query_text") or data.get("query1")
+    query2 = data.get("query2")
+    query3 = data.get("query3")
+    ocr_query = data.get("ocr_query") or data.get("ocr_filter") or data.get("text")
+    asr_query = data.get("asr_query") or data.get("audio_query") or data.get("asr_text")
+    similar_id = data.get("similar_to_point_id") or data.get("similar_point_id") or data.get("point_id")
+
+    video_id = data.get("video_id_filter") or data.get("video_id") or data.get("L")
+    object_filter = data.get("object_filter")
+    objects = data.get("objects")
+    if object_filter and not objects:
+        objects = [object_filter]
+    elif isinstance(objects, str):
+        objects = [x.strip() for x in objects.split(",") if x.strip()]
+
+    detection = data.get("detection")
+    if isinstance(detection, str):
+        detection = [x.strip() for x in detection.split(",") if x.strip()]
+
+    operator = (data.get("operator") or "AND").upper()
+    k = int(data.get("top_k") or data.get("k") or 100)
+    model_name = data.get("model", "beit3")
+    augment = bool(data.get("augment", False))
+    temporal_fuzzy = int(data.get("temporal_fuzzy", -1))
+    language = data.get("language", "Vie")
+
+    docs = []
+
+    if mode == "ocr":
+        docs = ocr_service.search(
+            ocr_query=ocr_query, objects=objects, detection=detection,
+            operator=operator, video_id=video_id, k=k
+        )
+    elif mode == "asr":
+        docs = asr_service.search(
+            asr_query=asr_query or query_text or "", video_id=video_id,
+            k=k, model_name=model_name
+        )
+    elif mode == "similar":
+        docs = similar_service.search(
+            point_id=str(similar_id or ""), k=k, video_id=video_id
+        )
+    else:
+        docs = hybrid_service.search(
+            query1=query_text, query2=query2, query3=query3,
+            detection=detection, objects=objects, operator=operator,
+            text=ocr_query, asr_text=asr_query, temporal_fuzzy=temporal_fuzzy,
+            language=language, model_name=model_name, augment=augment,
+            video_id=video_id, k=k
+        )
+
+    ranked_docs = reranking_service.rerank_docs(docs, task_type=task_type)
+    results = [_normalize_doc(d, idx_rank=i+1) for i, d in enumerate(ranked_docs[:k])]
+
+    return {
+        "ok": True,
+        "count": len(results),
+        "total": len(results),
+        "data": {"results": results},
+        "results": results,
+        "query_info": {
+            "mode": mode,
+            "task_type": task_type,
+            "top_k": k,
+        }
+    }
+
+
+@router.post("/api/v1/search/text", tags=["search-v1"])
+@inject
+async def search_v1_text(
+    request: Request,
+    hybrid_service: HybridSearchService = Depends(Provide[Container.hybrid_search_service]),
+) -> dict:
+    """Tìm kiếm thuần ngữ nghĩa văn bản qua vector embedding."""
+    data = await request.json() or {}
+    docs = hybrid_service.search(
+        query1=data.get("query_text"),
+        video_id=data.get("video_id_filter"),
+        k=int(data.get("top_k", 100)),
+        model_name=data.get("model", "beit3")
+    )
+    results = [_normalize_doc(d, i+1) for i, d in enumerate(docs)]
+    return {"ok": True, "count": len(results), "results": results}
+
+
+@router.post("/api/v1/search/ocr", tags=["search-v1"])
+@inject
+async def search_v1_ocr(
+    request: Request,
+    ocr_service: OCRSearchService = Depends(Provide[Container.ocr_search_service]),
+) -> dict:
+    """Tìm kiếm khung hình theo từ khóa OCR xuất hiện trên ảnh."""
+    data = await request.json() or {}
+    docs = ocr_service.search(
+        ocr_query=data.get("ocr_query"),
+        video_id=data.get("video_id_filter"),
+        k=int(data.get("top_k", 100))
+    )
+    results = [_normalize_doc(d, i+1) for i, d in enumerate(docs)]
+    return {"ok": True, "count": len(results), "results": results}
+
+
+@router.post("/api/v1/search/asr", tags=["search-v1"])
+@inject
+async def search_v1_asr(
+    request: Request,
+    asr_service: ASRSearchService = Depends(Provide[Container.asr_search_service]),
+) -> dict:
+    """Tìm kiếm khung hình theo từ khóa lời thoại trong video."""
+    data = await request.json() or {}
+    docs = asr_service.search(
+        asr_query=data.get("asr_query", ""),
+        video_id=data.get("video_id_filter"),
+        k=int(data.get("top_k", 100))
+    )
+    results = [_normalize_doc(d, i+1) for i, d in enumerate(docs)]
+    return {"ok": True, "count": len(results), "results": results}
+
+
+@router.post("/api/v1/search/similar", tags=["search-v1"])
+@inject
+async def search_v1_similar(
+    request: Request,
+    similar_service: SimilarSearchService = Depends(Provide[Container.similar_search_service]),
+) -> dict:
+    """Tìm các khung hình có độ tương đồng cao với một khung hình cho trước."""
+    data = await request.json() or {}
+    docs = similar_service.search(
+        point_id=str(data.get("similar_to_point_id", "")),
+        k=int(data.get("top_k", 100))
+    )
+    results = [_normalize_doc(d, i+1) for i, d in enumerate(docs)]
+    return {"ok": True, "count": len(results), "results": results}
+
+
+@router.post("/qa/answer", tags=["qa"])
+@router.post("/api/qa/answer", tags=["qa"])
+@router.post("/api/v1/qa/answer", tags=["qa"])
+@inject
+async def qa_answer(
+    request: Request,
+    qa_service: QAAnsweringService = Depends(Provide[Container.qa_answering_service]),
+) -> dict:
+    """Tự động suy luận và trích xuất câu trả lời ngắn kèm bằng chứng cho bài toán Video QA."""
+    data = await request.json() or {}
+    question = data.get("question") or data.get("query") or data.get("query_text") or ""
+    video_id = data.get("video_id") or data.get("video_id_filter")
+    top_k = int(data.get("top_k", 10))
+
+    result = qa_service.answer_question(
+        question=question,
+        video_id_filter=video_id,
+        top_k=top_k,
+    )
+
+    candidates = result.get("candidate_frames", [])
+    result["results"] = [_normalize_doc(d, i+1) for i, d in enumerate(candidates)]
+    return {"ok": True, "data": result, **result}
+
+
+@router.post("/trake/align", tags=["trake"])
+@router.post("/api/trake/align", tags=["trake"])
+@router.post("/api/v1/trake/align", tags=["trake"])
+@inject
+async def trake_align(
+    request: Request,
+    trake_service: TRAKEAlignmentService = Depends(Provide[Container.trake_alignment_service]),
+) -> dict:
+    """Thực hiện truy xuất video và căn chỉnh chuỗi sự kiện tuần tự theo thời gian cho bài toán TRAKE."""
+    data = await request.json() or {}
+    event_descriptions = data.get("event_descriptions") or data.get("events") or []
+    if isinstance(event_descriptions, str):
+        event_descriptions = [e.strip() for e in event_descriptions.split(",") if e.strip()]
+
+    if not event_descriptions:
+        for k in ["query1", "query2", "query3", "query4"]:
+            if data.get(k):
+                event_descriptions.append(data.get(k))
+
+    overall_description = data.get("overall_description") or data.get("query_text")
+    top_k_videos = int(data.get("top_k_videos", 5))
+
+    result = trake_service.process_trake(
+        event_descriptions=event_descriptions,
+        overall_description=overall_description,
+        top_k_videos=top_k_videos,
+    )
+    return {"ok": True, "data": result, **result}
+
+
+@router.post("/index", tags=["indexing"])
+@router.post("/api/index", tags=["indexing"])
+@inject
+async def index_frame(
+    request: Request,
+    mongo_repo: MongoMetadataRepository = Depends(Provide[Container.mongo_repo]),
+    qdrant_store: QdrantVectorStore = Depends(Provide[Container.qdrant_store]),
+) -> dict:
+    """Nạp một khung hình đơn lẻ vào cả cơ sở dữ liệu MongoDB và Qdrant."""
+    doc = await request.json() or {}
+    idx = doc.get("idx") or doc.get("frame_id", 0)
+    doc["idx"] = idx
+
+    mongo_ok = mongo_repo.upsert_frame(doc)
+    vec = doc.get("vector") or ([0.0] * 1024)
+    qdrant_ok = qdrant_store.upsert_point(idx=idx, vector=vec, payload=doc)
+
+    return {"ok": mongo_ok and qdrant_ok, "idx": idx, "point_id": str(idx)}
+
+
+def _normalize_doc(d: dict[str, Any], idx_rank: int = 1) -> dict[str, Any]:
+    """Chuẩn hóa dữ liệu trả về theo đúng định dạng khung hình hiển thị trên giao diện web."""
+    idx = d.get("idx", 0)
+    video_id = str(d.get("video_id") or d.get("L") or "")
+    frame_id = int(d.get("frame_id") or idx)
+    frame_stamp = d.get("frame_stamp")
+
+    objs = d.get("objects") or []
+    if isinstance(objs, str):
+        objs = [x.strip() for x in objs.split(",") if x.strip()]
+
+    colors = d.get("colors") or []
+    if isinstance(colors, str):
+        colors = [x.strip() for x in colors.split(",") if x.strip()]
+
+    score = float(d.get("score", 1.0 / (idx_rank + 1)))
+
+    return {
+        "point_id": str(idx),
+        "id": str(idx),
+        "score": score,
+        "video_id": video_id,
+        "frame_id": frame_id,
+        "payload": {
+            "video_id": video_id,
+            "frame_id": frame_id,
+            "objects": objs,
+            "colors": colors,
+            "ocr_text": d.get("ocr_text") or d.get("text") or "",
+            "asr_text": d.get("asr_text") or "",
+            "text_description": d.get("text_description") or "",
+            "video_url": d.get("video_url") or "",
+            "frame_stamp": frame_stamp,
+            "fps": d.get("fps", 25),
+            "path": d.get("path") or "",
+        }
+    }

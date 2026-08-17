@@ -26,7 +26,7 @@ class Container(containers.DeclarativeContainer):
 
     vector_search_service = providers.Singleton(VectorSearchService, qdrant_store=qdrant_store)
     ocr_search_service = providers.Singleton(OCRSearchService, mongo_repo=mongo_repo)
-    asr_search_service = providers.Singleton(ASRSearchService, mongo_repo=mongo_repo, qdrant_store=qdrant_store)
+    asr_search_service = providers.Singleton(ASRSearchService, mongo_repo=mongo_repo)
     similar_search_service = providers.Singleton(SimilarSearchService, qdrant_store=qdrant_store, mongo_repo=mongo_repo)
     hybrid_search_service = providers.Singleton(HybridSearchService, mongo_repo=mongo_repo, qdrant_store=qdrant_store)
     reranking_service = providers.Singleton(RerankingService)

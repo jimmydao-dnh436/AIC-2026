@@ -58,6 +58,7 @@ def setup_db(args, qdrant_client, mongo_db):
                 vectors_config={
                     "beit3": VectorParams(size=1024, distance=Distance.COSINE),
                     "clip": VectorParams(size=1280, distance=Distance.COSINE),
+                    "jina": VectorParams(size=768, distance=Distance.COSINE),
                 },
                 optimizers_config=OptimizersConfigDiff(default_segment_number=2)
             )

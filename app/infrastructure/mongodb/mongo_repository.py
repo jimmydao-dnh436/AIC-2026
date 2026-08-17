@@ -23,8 +23,13 @@ class MongoMetadataRepository:
     def connect(self):
         """Thiết lập kết nối tới MongoDB và tạo index cho trường idx."""
         try:
-            self.client = MongoClient(self.uri, serverSelectionTimeoutMS=2000)
-            self.client.admin.command('ping')
+            try:
+                import certifi
+                self.client = MongoClient(self.uri, tlsCAFile=certifi.where(), serverSelectionTimeoutMS=5000)
+                self.client.admin.command('ping')
+            except Exception:
+                self.client = MongoClient(self.uri, serverSelectionTimeoutMS=5000)
+                self.client.admin.command('ping')
             self.db = self.client[self.db_name]
             self.collection = self.db["frames"]
             self.collection.create_index([("idx", ASCENDING)], unique=True)

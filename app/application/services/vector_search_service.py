@@ -42,10 +42,7 @@ class VectorSearchService:
         if not query:
             return []
 
-        text_query = query
-        if language != "Eng":
-            text_query = translate_vi_to_en(query)
-
+        text_query = query.strip()
         queries = [text_query]
         if augment:
             queries = augment_query(text_query, num=5)
@@ -58,7 +55,7 @@ class VectorSearchService:
         all_results: list[list[tuple[int, float]]] = []
         for i in range(len(embeddings)):
             vec = embeddings[i].tolist()
-            res = self.qdrant_store.vector_search(query_vector=vec, k=k, video_id=video_id)
+            res = self.qdrant_store.vector_search(query_vector=vec, k=k, video_id=video_id, model_name=model_name)
             all_results.append(res)
 
         if len(all_results) == 1:

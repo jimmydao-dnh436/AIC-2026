@@ -44,7 +44,7 @@ class QdrantVectorStore:
             self.client = None
 
     def _ensure_collection(self):
-        """Đảm bảo collection tồn tại với Named Vectors: beit3 (1024d) + clip (1280d)."""
+        """Đảm bảo collection tồn tại với 3 không gian Named Vectors: beit3 (1024d) + clip (1280d) + jina (768d)."""
         if not self.client:
             return
         try:
@@ -55,9 +55,10 @@ class QdrantVectorStore:
                     vectors_config={
                         "beit3": VectorParams(size=1024, distance=Distance.COSINE),
                         "clip": VectorParams(size=1280, distance=Distance.COSINE),
+                        "jina": VectorParams(size=1024, distance=Distance.COSINE),
                     },
                 )
-                logger.info("Created Qdrant collection '%s' with Named Vectors: beit3(1024d) + clip(1280d)", COLLECTION_NAME)
+                logger.info("Created Qdrant collection '%s' with Named Vectors: beit3(1024d), clip(1280d), jina(1024d)", COLLECTION_NAME)
             else:
                 logger.info("Qdrant collection '%s' already exists.", COLLECTION_NAME)
         except Exception as e:
@@ -106,17 +107,23 @@ class QdrantVectorStore:
         model_name: str = "beit3",
     ) -> list[tuple[int, float]]:
         """Tìm kiếm ANN Cosine Similarity trên Qdrant theo Named Vector (beit3 hoặc clip)."""
+        target_vector_name = model_name.lower()
+        if isinstance(query_vector, dict):
+            query_vector = query_vector.get(target_vector_name) or query_vector.get("beit3") or query_vector.get("clip") or query_vector.get("jina") or list(query_vector.values())[0]
+
         q_vec = np.array(query_vector, dtype=np.float32)
         norm = np.linalg.norm(q_vec)
         if norm > 0:
             q_vec = q_vec / norm
         query_list = q_vec.tolist()
 
-        target_vector_name = model_name.lower()
         if len(query_list) == 1280:
             target_vector_name = "clip"
         elif len(query_list) == 1024:
-            target_vector_name = "beit3"
+            if target_vector_name not in ["beit3", "jina"]:
+                target_vector_name = "beit3"
+        elif len(query_list) == 768:
+            target_vector_name = "jina"
 
         if self.client:
             try:
@@ -185,7 +192,7 @@ class QdrantVectorStore:
             scores.sort(key=lambda x: x[1], reverse=True)
             return scores[:k]
 
-    def get_vector_by_idx(self, idx: int) -> Optional[list[float]]:
+    def get_vector_by_idx(self, idx: int, model_name: str = "beit3") -> Optional[list[float]]:
         """Lấy vector embedding của một keyframe theo chỉ số idx."""
         if self.client:
             try:
@@ -196,10 +203,14 @@ class QdrantVectorStore:
                     with_vectors=True
                 )
                 if res and res[0].vector:
-                    return res[0].vector
+                    v = res[0].vector
+                    if isinstance(v, dict):
+                        return v.get(model_name.lower()) or v.get("beit3") or v.get("clip") or v.get("jina") or list(v.values())[0]
+                    return v
             except Exception as e:
                 logger.error("get_vector_by_idx failed: %s", e)
                 return None
         elif idx in self._memory_vectors:
-            return self._memory_vectors[idx].tolist()
+            vec = self._memory_vectors[idx]
+            return vec.tolist() if hasattr(vec, "tolist") else list(vec)
         return None

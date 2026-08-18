@@ -12,8 +12,14 @@ class MongoMetadataRepository:
 
     def __init__(self, uri: Optional[str] = None, db_name: Optional[str] = None):
         """Khởi tạo kết nối MongoDB và thiết lập database/collection."""
-        self.uri = uri or os.getenv("MONGODB_URI", "mongodb://localhost:27017")
-        self.db_name = db_name or os.getenv("MONGODB_DB", "aic2026")
+        from dotenv import load_dotenv
+        load_dotenv()
+
+        env_uri = os.getenv("MONGODB_URI", "").strip()
+        env_db = os.getenv("MONGODB_DB", "").strip()
+
+        self.uri = env_uri or uri or "mongodb://localhost:27017"
+        self.db_name = env_db or db_name or "aic-2026"
         self.client: Optional[MongoClient] = None
         self.db = None
         self.collection = None

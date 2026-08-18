@@ -1,4 +1,7 @@
 import os
+from dotenv import load_dotenv
+load_dotenv()
+
 from dependency_injector import containers, providers
 
 from app.infrastructure.qdrant.qdrant_vector_store import QdrantVectorStore
@@ -28,7 +31,12 @@ class Container(containers.DeclarativeContainer):
     ocr_search_service = providers.Singleton(OCRSearchService, mongo_repo=mongo_repo)
     asr_search_service = providers.Singleton(ASRSearchService, mongo_repo=mongo_repo)
     similar_search_service = providers.Singleton(SimilarSearchService, qdrant_store=qdrant_store, mongo_repo=mongo_repo)
-    hybrid_search_service = providers.Singleton(HybridSearchService, mongo_repo=mongo_repo, qdrant_store=qdrant_store)
+    hybrid_search_service = providers.Singleton(
+        HybridSearchService,
+        mongo_repo=mongo_repo,
+        qdrant_store=qdrant_store,
+        vector_service=vector_search_service,
+    )
     reranking_service = providers.Singleton(RerankingService)
     qa_answering_service = providers.Singleton(
         QAAnsweringService,

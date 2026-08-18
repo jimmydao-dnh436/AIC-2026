@@ -36,7 +36,10 @@ def augment_query(query: str, num: int = 5, api_key: Optional[str] = None) -> li
 
     clean_query = query.strip()
     augmented = [clean_query]
-    key = api_key or os.getenv("GEMINI_API_KEY", "REDACTED_GOOGLE_API_KEY")
+    key = api_key or os.getenv("GEMINI_API_KEY", "")
+
+    if not key:
+        return augmented
 
     try:
         from google import genai
@@ -47,15 +50,20 @@ def augment_query(query: str, num: int = 5, api_key: Optional[str] = None) -> li
             f"cho mục đích tìm kiếm khung hình video trong cuộc thi AI Challenge, "
             f"trả về dạng một chuỗi các câu cách nhau bởi dấu #, no yapping"
         )
-        resp = client.models.generate_content(
-            model="gemini-2.0-flash",
-            contents=prompt,
-        )
-        raw = resp.text.strip()
-        parts = [p.strip() for p in raw.split("#") if p.strip()]
-        if parts:
-            augmented.extend(parts[:num])
-            return list(dict.fromkeys(augmented))
+        for model_name in ["gemini-3.6-flash", "gemini-2.5-flash", "gemini-1.5-flash", "gemini-2.0-flash"]:
+            try:
+                resp = client.models.generate_content(
+                    model=model_name,
+                    contents=prompt,
+                )
+                if resp and resp.text:
+                    raw = resp.text.strip()
+                    parts = [p.strip() for p in raw.split("#") if p.strip()]
+                    if parts:
+                        augmented.extend(parts[:num])
+                        return list(dict.fromkeys(augmented))
+            except Exception:
+                continue
     except Exception as e:
         logger.debug("Gemini query augmentation failed (%s). Using original query.", e)
 
@@ -84,6 +92,8 @@ class JinaEncoder:
             self.model = AutoModel.from_pretrained(
                 self.model_name,
                 trust_remote_code=True,
+                torch_dtype=torch.float16 if torch.cuda.is_available() else torch.float32,
+                low_cpu_mem_usage=True,
             )
             if self.device != "cpu":
                 self.model = self.model.to(self.device)
@@ -270,3 +280,18 @@ class BEiT3Encoder:
 
 
 Beit3Encoder = BEiT3Encoder
+
+_encoder_cache = {}
+
+
+def get_encoder(model_name: Optional[str] = None):
+    """Lấy hoặc khởi tạo duy nhất 1 encoder theo mô hình active."""
+    m = (model_name or os.getenv("ACTIVE_MODEL", "jina") or "jina").strip().lower()
+    if m not in _encoder_cache:
+        if m == "clip":
+            _encoder_cache[m] = ClipEncoder()
+        elif m in ("beit3", "beit-3"):
+            _encoder_cache[m] = BEiT3Encoder()
+        else:
+            _encoder_cache[m] = JinaEncoder()
+    return _encoder_cache[m]

@@ -1,3 +1,4 @@
+import os
 import logging
 from typing import Optional, Any
 from itertools import product
@@ -7,9 +8,7 @@ import numpy as np
 from app.infrastructure.qdrant.qdrant_vector_store import QdrantVectorStore
 from app.infrastructure.mongodb.mongo_repository import MongoMetadataRepository
 from app.infrastructure.embedding.encoders import (
-    JinaEncoder,
-    BEiT3Encoder,
-    ClipEncoder,
+    get_encoder,
     translate_vi_to_en,
     augment_query,
 )
@@ -17,20 +16,99 @@ from app.infrastructure.embedding.encoders import (
 logger = logging.getLogger(__name__)
 
 
+def dp_align(sim: np.ndarray) -> tuple[float, list[int]]:
+    """
+    Thuật toán Viterbi Dynamic Programming với Prefix-Max:
+    Tìm chuỗi khoảnh khắc đơn điệu nghiêm ngặt t_1 < t_2 < ... < t_N cực đại hóa tổng Cosine Similarity.
+    sim: shape [N, T] (N sự kiện, T keyframes theo thời gian).
+    """
+    N, T = sim.shape
+    if T < N or T == 0 or N == 0:
+        return -1e9, []
+
+    dp = np.full((N, T), -1e9, dtype=np.float32)
+    back = np.zeros((N, T), dtype=np.int32)
+
+    dp[0] = sim[0]
+    for j in range(1, N):
+        best_val, best_t = -1e9, 0
+        for t in range(T):
+            if t > 0 and dp[j - 1][t - 1] > best_val:
+                best_val, best_t = dp[j - 1][t - 1], t - 1
+            dp[j][t] = sim[j][t] + best_val
+            back[j][t] = best_t
+
+    t = int(np.argmax(dp[N - 1]))
+    score = float(dp[N - 1][t])
+    if score <= -1e8:
+        return -1e9, []
+
+    path = [t]
+    for j in range(N - 1, 0, -1):
+        t = int(back[j][t])
+        path.append(t)
+
+    return score, path[::-1]
+
+
+def build_submission(
+    video_id: str,
+    cands: list[list[int]],
+    probs: list[list[float]],
+    max_sub: int = 100,
+    min_gap: int = 15,
+) -> list[dict[str, Any]]:
+    """
+    Sinh danh sách tối đa 100 câu nộp bài dạng Portfolio từ tích Descartes các ứng viên sau NMS.
+    Format nộp chuẩn BTC: <video_id>, <f_1>, <f_2>, ..., <f_N>
+    """
+    def nms(fs: list[int], ps: list[float]) -> list[tuple[int, float]]:
+        keep = []
+        for f, p in sorted(zip(fs, ps), key=lambda x: -x[1]):
+            if all(abs(f - g) >= min_gap for g, _ in keep):
+                keep.append((f, p))
+        return keep
+
+    kept = [nms(cands[j], probs[j]) for j in range(len(cands))]
+    grids = [[f for f, _ in k] for k in kept]
+    pmap = [dict(k) for k in kept]
+
+    combos = []
+    for c in product(*grids):
+        # Ràng buộc đơn điệu nghiêm ngặt: c[0] < c[1] < ... < c[N-1]
+        if all(c[i] < c[i + 1] for i in range(len(c) - 1)):
+            p_val = prod(pmap[i].get(c[i], 0.01) for i in range(len(c)))
+            combos.append((c, p_val))
+
+    combos.sort(key=lambda x: -x[1])
+
+    submissions = []
+    for c, conf in combos[:max_sub]:
+        sub_str = f"{video_id}, {', '.join(str(f) for f in c)}"
+        submissions.append({
+            "video_id": video_id,
+            "frames": list(c),
+            "submission_code": sub_str,
+            "confidence_score": round(float(conf), 6),
+        })
+
+    return submissions
+
+
 class TRAKEAlignmentService:
     """
-    Dịch vụ định vị video và căn chỉnh chuỗi sự kiện tuần tự theo thời gian cho bài toán TRAKE.
-    Áp dụng kiến trúc SOTA: Multimodal Embedding Fusion (Jina + BEiT-3 + CLIP), Viterbi DP alignment,
-    ràng buộc đơn điệu + NMS thời gian, và chiến lược phân bổ đa Video (Multi-Video Portfolio) cho 100 câu nộp.
+    Hệ thống TRAKE 3 Tầng & Temporal Search chuẩn Quy chế AI Challenge 2026.
+    - Tầng 1: Video Retrieval qua DP Score trên ma trận vector Qdrant.
+    - Tầng 2: Coarse Temporal Alignment với Viterbi DP.
+    - Tầng 3: Frame-Level Fine-Tuning & Temporal Window Expansion.
+    - Portfolio Generator: Sinh 100 câu nộp chuẩn BTC <video_id>, f1, f2, f3, f4.
     """
 
     def __init__(self, qdrant_store: QdrantVectorStore, mongo_repo: MongoMetadataRepository):
-        """Khởi tạo Qdrant store, MongoDB repo và 3 mô hình mã hóa đặc trưng multimodal."""
         self.qdrant_store = qdrant_store
         self.mongo_repo = mongo_repo
-        self.jina_encoder = JinaEncoder()
-        self.beit3_encoder = BEiT3Encoder()
-        self.clip_encoder = ClipEncoder()
+        self.active_model = (os.getenv("ACTIVE_MODEL", "jina") or "jina").strip().lower()
+        self.encoder = get_encoder(self.active_model)
 
     def process_trake(
         self,
@@ -39,337 +117,212 @@ class TRAKEAlignmentService:
         top_k_videos: int = 5,
         max_submissions: int = 100,
     ) -> dict[str, Any]:
-        """
-        Thực thi pipeline TRAKE hoàn chỉnh 4 giai đoạn:
-        1. Multimodal Query Augmentation & Multi-Vector Search (Jina + BEiT3 + CLIP).
-        2. Stage 1 Retrieval: Chọn video ứng viên qua thuật toán Viterbi DP Alignment.
-        3. Stage 2 Alignment: Căn chỉnh chuỗi khung hình đơn điệu theo thời gian với soft gap penalty.
-        4. Stage 3 Submission: Tổ hợp Descartes, NMS thời gian và phân bổ đa video (Multi-Video Portfolio).
-        """
+        """Quy trình thực thi TRAKE 3 Tầng hoàn chỉnh."""
         if not event_descriptions:
-            return {"ok": False, "error": "Danh sách sự kiện (event_descriptions) không được trống"}
+            return {"ok": False, "error": "Danh sách sự kiện không được để trống"}
 
         num_events = len(event_descriptions)
-        translated_events = []
-        multimodal_event_vecs = []
+        event_texts_en = [translate_vi_to_en(ev.strip()) for ev in event_descriptions]
 
-        for ev in event_descriptions:
-            ev_clean = ev.strip()
-            ev_en = translate_vi_to_en(ev_clean)
-            translated_events.append(ev_en)
+        # 1. Mã hóa N sự kiện thành ma trận [N, D] đã chuẩn hóa L2
+        ev_matrix = self.encoder.encode_text(event_texts_en)  # [N, D]
 
-            # Mã hóa vector với cả 3 mô hình: Jina (1024d), BEiT-3 (1024d), CLIP (1280d)
-            jina_v = self.jina_encoder.encode_text([ev_en])[0].tolist()
-            beit_v = self.beit3_encoder.encode_text([ev_en])[0].tolist()
-            clip_v = self.clip_encoder.encode_text([ev_en])[0].tolist()
+        # 2. TẦNG 1 + 2: GOM VIDEO ỨNG VIÊN & VITERBI DP ALIGNMENT
+        target_vector_name = "clip" if ev_matrix.shape[1] == 1280 else "jina"
+        candidate_video_scores = {}
 
-            multimodal_event_vecs.append({
-                "jina": jina_v,
-                "beit3": beit_v,
-                "clip": clip_v,
-            })
-
-        # ── GIAI ĐOẠN 1: QUY GOM VIDEO ỨNG VIÊN & TÍNH VITERBI DP SCORE ─────────────
-        video_event_scores: dict[str, list[dict[int, float]]] = {}
-
-        for ev_idx, ev_vec_dict in enumerate(multimodal_event_vecs):
-            # Truy vấn trên cả 3 Named Vectors của Qdrant
-            matches_jina = self.qdrant_store.vector_search(query_vector=ev_vec_dict["jina"], k=100, model_name="jina")
-            matches_beit = self.qdrant_store.vector_search(query_vector=ev_vec_dict["beit3"], k=100, model_name="beit3")
-            matches_clip = self.qdrant_store.vector_search(query_vector=ev_vec_dict["clip"], k=100, model_name="clip")
-
-            # Dung hợp điểm bằng trọng số Late Fusion (Jina 50%, BEiT-3 30%, CLIP 20%)
-            fused_matches: dict[int, float] = {}
-            for idx, sc in matches_jina:
-                fused_matches[idx] = fused_matches.get(idx, 0.0) + sc * 0.50
-            for idx, sc in matches_beit:
-                fused_matches[idx] = fused_matches.get(idx, 0.0) + sc * 0.30
-            for idx, sc in matches_clip:
-                fused_matches[idx] = fused_matches.get(idx, 0.0) + sc * 0.20
-
-            # Lấy thông tin metadata từ MongoDB để map idx -> video_id
-            matched_indices = list(fused_matches.keys())
-            docs = self.mongo_repo.get_by_indices(matched_indices)
-            doc_map = {d["idx"]: d for d in docs}
-
-            for idx, score in fused_matches.items():
-                d = doc_map.get(idx)
-                if not d:
-                    continue
+        for ev_idx in range(num_events):
+            ev_vec = ev_matrix[ev_idx].tolist()
+            res = self.qdrant_store.vector_search(
+                query_vector=ev_vec,
+                k=30,
+                model_name=target_vector_name
+            )
+            idx_list = [idx for idx, _ in res]
+            docs = self.mongo_repo.get_by_indices(idx_list)
+            for d in docs:
                 v_id = d.get("video_id") or d.get("L")
-                if not v_id:
-                    continue
-                if v_id not in video_event_scores:
-                    video_event_scores[v_id] = [{} for _ in range(num_events)]
-                video_event_scores[v_id][ev_idx][idx] = max(video_event_scores[v_id][ev_idx].get(idx, 0.0), score)
+                if v_id:
+                    candidate_video_scores[v_id] = candidate_video_scores.get(v_id, 0.0) + 1.0
 
-        # Đánh giá Viterbi DP Score cho từng video ứng viên
-        video_rankings = []
-        video_matrices = {}
-
-        for v_id in video_event_scores.keys():
-            video_frames = self.mongo_repo.get_by_video_id(v_id)
-            if not video_frames:
-                indices = self.mongo_repo.fuzzy_search(video_id=v_id, k=5000)
-                video_frames = self.mongo_repo.get_by_indices(indices)
-
-            if len(video_frames) < num_events:
-                continue
-
-            video_frames.sort(key=lambda d: d.get("frame_stamp") or d.get("frame_id") or d.get("idx", 0))
-            sim_matrix = self._build_similarity_matrix(video_frames, multimodal_event_vecs, event_descriptions)
-            
-            dp_score, dp_path = self._viterbi_dp_align(sim_matrix)
-            matched_events_count = sum(1 for row in sim_matrix if np.max(row) > 0.1)
-            coverage = matched_events_count / num_events
-
-            video_rankings.append({
-                "video_id": v_id,
-                "score": dp_score,
-                "coverage": coverage,
-                "matched_events": matched_events_count,
-                "dp_path": dp_path,
-                "video_frames": video_frames,
-                "sim_matrix": sim_matrix,
-            })
-
-        video_rankings.sort(key=lambda x: x["score"], reverse=True)
-
-        if not video_rankings:
+        if not candidate_video_scores:
             return {"ok": False, "error": "Không tìm thấy video ứng viên phù hợp trong cơ sở dữ liệu"}
 
-        # ── GIAI ĐOẠN 2 & 3: CĂN CHỈNH VITERBI & PHÂN BỔ ĐA VIDEO (PORTFOLIO ALLOCATION) ───
-        top1_vid = video_rankings[0]
-        top2_vid = video_rankings[1] if len(video_rankings) > 1 else None
+        # Lấy Top 8 video ứng viên có nhiều lượt xuất hiện nhất để căn chỉnh Viterbi DP siêu tốc
+        candidate_video_ids = [vid for vid, _ in sorted(candidate_video_scores.items(), key=lambda x: x[1], reverse=True)[:8]]
 
-        # Kiểm tra khoảng chênh lệch điểm giữa Top 1 và Top 2
-        is_top1_dominant = True
-        if top2_vid and top1_vid["score"] > 0:
-            margin = (top1_vid["score"] - top2_vid["score"]) / abs(top1_vid["score"])
-            if margin < 0.15:
-                is_top1_dominant = False
+        ranked_videos = []
+        video_matrices_cache = {}
 
-        # Phân bổ slot nộp bài
-        top1_slots = max_submissions if is_top1_dominant or not top2_vid else 70
-        top2_slots = 0 if is_top1_dominant or not top2_vid else 30
+        for vid in candidate_video_ids:
+            frame_ids, orders, payloads, V = self.qdrant_store.video_matrix(vid, using=target_vector_name)
+            if len(frame_ids) < num_events or V.shape[0] < num_events:
+                continue
 
-        submissions_list = []
-        
-        # Tạo danh sách câu nộp từ Top 1 Video
-        top1_combos = self._build_video_submissions(top1_vid["video_id"], top1_vid["video_frames"], top1_vid["sim_matrix"], top1_vid["dp_path"], limit=top1_slots)
-        submissions_list.extend(top1_combos)
+            sim = ev_matrix @ V.T  # [N, T] Cosine Similarity Matrix
+            dp_score, dp_path = dp_align(sim)
+            if dp_score > -1e8 and len(dp_path) == num_events:
+                ranked_videos.append({
+                    "video_id": vid,
+                    "score": round(float(dp_score), 4),
+                    "coverage": 1.0,
+                    "frame_ids": [frame_ids[t] for t in dp_path],
+                    "payloads": [payloads[t] for t in dp_path],
+                    "sim_matrix": sim,
+                    "dp_path": dp_path,
+                })
+                video_matrices_cache[vid] = (frame_ids, orders, payloads, V)
 
-        # Nếu điểm gần nhau: Tạo thêm 30 câu bảo hiểm từ Top 2 Video (cho các mốc R@50, R@100)
-        if top2_slots > 0 and top2_vid:
-            top2_combos = self._build_video_submissions(top2_vid["video_id"], top2_vid["video_frames"], top2_vid["sim_matrix"], top2_vid["dp_path"], limit=top2_slots)
-            submissions_list.extend(top2_combos)
+        if not ranked_videos:
+            return {"ok": False, "error": "Không tìm thấy chuỗi khung hình thỏa mãn tính đơn điệu thời gian"}
 
-        # Format danh sách aligned events cho câu trả lời tốt nhất (Top 1 Argmax)
-        best_aligned_events = self._format_aligned_events(top1_vid["video_frames"], top1_vid["sim_matrix"], top1_vid["dp_path"], event_descriptions)
-        best_submission_code = f"TR-{top1_vid['video_id']}-" + ",".join(str(ev["frame_id"]) for ev in best_aligned_events)
+        ranked_videos.sort(key=lambda x: x["score"], reverse=True)
+        top1_cand = ranked_videos[0]
+        selected_vid = top1_cand["video_id"]
+
+        # 3. TẦNG 3: TINH CHỈNH KHUNG HÌNH (SEMANTIC FRAME REFINEMENT)
+        # Thu thập top-k ứng viên cho từng event quanh coarse frame để sinh biến thể Portfolio
+        all_event_cands = []
+        all_event_probs = []
+
+        top1_fids, top1_orders, top1_payloads, top1_V = video_matrices_cache[selected_vid]
+        top1_sim = top1_cand["sim_matrix"]  # [N, T]
+
+        for j in range(num_events):
+            event_scores = top1_sim[j]  # [T]
+            # Lấy top-5 keyframe tốt nhất cho event j trong cùng video
+            top_t_indices = np.argsort(-event_scores)[:5]
+            cand_fids = [top1_fids[t] for t in top_t_indices]
+            cand_scores = [float(event_scores[t]) for t in top_t_indices]
+
+            # Bổ sung các frame lân cận ±5 frame để bao phủ cửa sổ <10 của BTC
+            expanded_fids = []
+            expanded_scores = []
+            for f, s in zip(cand_fids, cand_scores):
+                expanded_fids.append(f)
+                expanded_scores.append(s)
+                # Thêm biến thể vi mô lân cận
+                for offset in [-3, 3]:
+                    if f + offset > 0:
+                        expanded_fids.append(f + offset)
+                        expanded_scores.append(s * 0.96)
+
+            all_event_cands.append(expanded_fids)
+            all_event_probs.append(expanded_scores)
+
+        # 4. SINH BÀI NỘP PORTFOLIO (TỐI ƯU HÓA R@k)
+        primary_submissions = build_submission(
+            video_id=selected_vid,
+            cands=all_event_cands,
+            probs=all_event_probs,
+            max_sub=max_submissions,
+            min_gap=10
+        )
+
+        # Phân bổ đa video nếu có video ứng viên thứ 2 có điểm cạnh tranh
+        all_submissions = list(primary_submissions)
+        if len(ranked_videos) > 1 and len(all_submissions) < max_submissions:
+            top2_cand = ranked_videos[1]
+            top2_vid = top2_cand["video_id"]
+            if top2_vid in video_matrices_cache:
+                t2_fids, _, _, _ = video_matrices_cache[top2_vid]
+                t2_sim = top2_cand["sim_matrix"]
+                t2_cands = []
+                t2_probs = []
+                for j in range(num_events):
+                    t_idx = np.argsort(-t2_sim[j])[:4]
+                    t2_cands.append([t2_fids[t] for t in t_idx])
+                    t2_probs.append([float(t2_sim[j][t]) for t in t_idx])
+                secondary_subs = build_submission(
+                    video_id=top2_vid,
+                    cands=t2_cands,
+                    probs=t2_probs,
+                    max_sub=max_submissions - len(all_submissions),
+                    min_gap=10
+                )
+                all_submissions.extend(secondary_subs)
+
+        # 5. ĐỊNH DẠNG KẾT QUẢ ĐẦU RA CHO GIAO DIỆN & SUBMISSION
+        aligned_events_ui = []
+        for j in range(num_events):
+            p = top1_cand["payloads"][j] if j < len(top1_cand["payloads"]) else {}
+            f_id = top1_cand["frame_ids"][j]
+            t_sec = p.get("frame_stamp", 0.0)
+            score_j = float(top1_sim[j][top1_cand["dp_path"][j]]) if j < len(top1_cand["dp_path"]) else 0.5
+            aligned_events_ui.append({
+                "point_id": f"trake_ev_{j + 1}",
+                "event_index": j + 1,
+                "event_description": event_descriptions[j],
+                "frame_id": f_id,
+                "frame_stamp": round(t_sec, 2),
+                "timestamp_ms": int(t_sec * 1000),
+                "score": round(score_j, 4),
+                "similarity_score": round(score_j, 4),
+                "video_id": selected_vid,
+                "path": p.get("path", ""),
+                "video_url": p.get("video_url", ""),
+                "ocr_text": p.get("ocr_text", ""),
+                "fps": p.get("fps", 25.0),
+            })
+
+        # Mã nộp bài chính thức chuẩn BTC: <video_id>, <f_1>, <f_2>, ..., <f_N>
+        official_submission_code = f"{selected_vid}, {', '.join(str(ev['frame_id']) for ev in aligned_events_ui)}"
 
         return {
             "ok": True,
             "stage1_retrieval": {
-                "selected_video_id": top1_vid["video_id"],
-                "is_top1_dominant": is_top1_dominant,
+                "selected_video_id": selected_vid,
                 "candidate_videos": [
-                    {
-                        "video_id": v["video_id"],
-                        "score": round(v["score"], 4),
-                        "coverage": round(v["coverage"], 2),
-                        "matched_events": v["matched_events"],
-                    }
-                    for v in video_rankings[:top_k_videos]
+                    {"video_id": r["video_id"], "score": r["score"], "coverage": r["coverage"]}
+                    for r in ranked_videos[:top_k_videos]
                 ],
             },
             "stage2_alignment": {
-                "video_id": top1_vid["video_id"],
-                "total_events": num_events,
-                "aligned_events": best_aligned_events,
+                "aligned_events": aligned_events_ui,
             },
             "submission": {
-                "video_id": top1_vid["video_id"],
-                "frame_sequence": [ev["frame_id"] for ev in best_aligned_events],
-                "submission_code": best_submission_code,
-                "total_generated_submissions": len(submissions_list),
-                "portfolio_strategy": f"Allocated {len(top1_combos)} slots for {top1_vid['video_id']}" + (f" and {len(submissions_list) - len(top1_combos)} slots for {top2_vid['video_id']}" if top2_slots > 0 and top2_vid else ""),
-                "all_submissions": submissions_list,
-            }
+                "video_id": selected_vid,
+                "submission_code": official_submission_code,
+                "portfolio_strategy": f"Allocated {len(primary_submissions)} slots for {selected_vid}" + (f" and {len(all_submissions) - len(primary_submissions)} slots for {ranked_videos[1]['video_id']}" if len(ranked_videos) > 1 else ""),
+                "all_submissions": all_submissions[:max_submissions],
+            },
         }
 
-    def _build_similarity_matrix(
-        self,
-        video_frames: list[dict[str, Any]],
-        multimodal_event_vecs: list[dict[str, list[float]]],
-        event_descriptions: list[str],
-    ) -> np.ndarray:
-        """Xây dựng ma trận Cosine Similarity [N, T] giữa N events và T keyframes của video."""
-        num_events = len(multimodal_event_vecs)
-        num_frames = len(video_frames)
-        sim_matrix = np.zeros((num_events, num_frames), dtype=np.float32)
+    def temporal_neighbors(self, video_id: str, keyframe_order: int, window: int = 10) -> list[dict]:
+        """Xem lân cận ±N keyframe quanh 1 frame theo keyframe_order."""
+        return self.qdrant_store.temporal_neighbors(video_id=video_id, keyframe_order=keyframe_order, window=window)
 
-        for j, f_doc in enumerate(video_frames):
-            idx = f_doc.get("idx")
-            f_vec_jina = self.qdrant_store.get_vector_by_idx(idx, model_name="jina") if idx is not None else None
-            f_vec_beit = self.qdrant_store.get_vector_by_idx(idx, model_name="beit3") if idx is not None else None
-            f_vec_clip = self.qdrant_store.get_vector_by_idx(idx, model_name="clip") if idx is not None else None
+    def temporal_rerank(self, q1: str, q2: str, k: int = 200, wd_frames: int = 300) -> list[int]:
+        """Rerank chuỗi 2 mệnh đề A rồi sau đó B theo thứ tự thời gian frame_id trong cùng video."""
+        q1_vec = self.encoder.encode_text([translate_vi_to_en(q1)])[0].tolist()
+        q2_vec = self.encoder.encode_text([translate_vi_to_en(q2)])[0].tolist()
+        target_vec = "clip" if len(q1_vec) == 1280 else "jina"
 
-            for i in range(num_events):
-                sc = 0.0
-                if f_vec_jina is not None:
-                    sc += 0.50 * float(np.dot(multimodal_event_vecs[i]["jina"], f_vec_jina))
-                if f_vec_beit is not None:
-                    sc += 0.30 * float(np.dot(multimodal_event_vecs[i]["beit3"], f_vec_beit))
-                if f_vec_clip is not None:
-                    sc += 0.20 * float(np.dot(multimodal_event_vecs[i]["clip"], f_vec_clip))
+        r1 = self.qdrant_store.vector_search(query_vector=q1_vec, k=k, model_name=target_vec)
+        r2 = self.qdrant_store.vector_search(query_vector=q2_vec, k=k, model_name=target_vec)
 
-                # Thưởng điểm nếu OCR/ASR khớp với từ khóa trong event
-                t_doc = f"{f_doc.get('ocr_text', '')} {f_doc.get('text', '')}".lower()
-                if t_doc.strip():
-                    words = [w for w in event_descriptions[i].lower().split() if len(w) > 2]
-                    matches_cnt = sum(1 for w in words if w in t_doc)
-                    if matches_cnt > 0:
-                        sc += 0.15 * (matches_cnt / max(1, len(words)))
+        r1_docs = self.mongo_repo.get_by_indices([idx for idx, _ in r1])
+        r2_docs = self.mongo_repo.get_by_indices([idx for idx, _ in r2])
+        r1_map = {d["idx"]: d for d in r1_docs}
+        r2_map = {d["idx"]: d for d in r2_docs}
 
-                sim_matrix[i, j] = sc
+        by_vid2 = {}
+        for idx, sc in r2:
+            d = r2_map.get(idx)
+            if d:
+                by_vid2.setdefault(d.get("video_id"), []).append((d.get("frame_id", 0), sc))
 
-        return sim_matrix
+        out = []
+        for i, (idx, sc1) in enumerate(r1):
+            s = 1.0 / (60.0 + i)
+            d1 = r1_map.get(idx)
+            if d1:
+                vid, f1 = d1.get("video_id"), d1.get("frame_id", 0)
+                for f2, sc2 in by_vid2.get(vid, []):
+                    if 0 < f2 - f1 <= wd_frames:
+                        s += sc2
+                        break
+            out.append((idx, s))
 
-    def _viterbi_dp_align(self, sim_matrix: np.ndarray) -> tuple[float, list[int]]:
-        """
-        Thuật toán Quy hoạch động Viterbi căn chỉnh chuỗi sự kiện t_1 < t_2 < ... < t_N đơn điệu theo thời gian.
-        Có bổ sung Soft Time-Gap Penalty để tránh việc các event bị dồn cục hoặc quá xa nhau.
-        """
-        N, T = sim_matrix.shape
-        if T < N:
-            return -1e9, list(range(min(N, T))) + [T - 1] * max(0, N - T)
-
-        dp = np.full((N, T), -1e9, dtype=np.float32)
-        back = np.zeros((N, T), dtype=np.int32)
-
-        dp[0] = sim_matrix[0]
-
-        for i in range(1, N):
-            for t in range(i, T):
-                prev_cands = dp[i - 1, i - 1 : t]
-                if len(prev_cands) == 0:
-                    continue
-
-                gaps = t - np.arange(i - 1, t)
-                # Phạt nhẹ nếu khoảng cách < 2 frame hoặc quá xa > 300 frame
-                penalties = np.where(gaps < 2, 0.25, 0.0) + np.where(gaps > 300, 0.10, 0.0)
-                scores = prev_cands - penalties
-
-                best_local_idx = int(np.argmax(scores))
-                dp[i, t] = sim_matrix[i, t] + float(scores[best_local_idx])
-                back[i, t] = (i - 1) + best_local_idx
-
-        best_last_t = int(np.argmax(dp[N - 1]))
-        best_score = float(dp[N - 1, best_last_t])
-
-        path = [best_last_t]
-        curr_t = best_last_t
-        for i in range(N - 1, 0, -1):
-            curr_t = int(back[i, curr_t])
-            path.append(curr_t)
-
-        return best_score, path[::-1]
-
-    def _build_video_submissions(
-        self,
-        video_id: str,
-        video_frames: list[dict[str, Any]],
-        sim_matrix: np.ndarray,
-        dp_path: list[int],
-        limit: int = 100,
-        min_frame_gap: int = 5,
-    ) -> list[dict[str, Any]]:
-        """
-        Sinh danh sách các câu nộp bài dạng tổ hợp Cartesian từ Top-3 ứng viên mỗi event,
-        lọc bằng NMS thời gian và thứ tự đơn điệu tăng dần.
-        """
-        N, T = sim_matrix.shape
-        event_candidates = []
-
-        for i in range(N):
-            center_t = dp_path[i]
-            window_lo = max(0, center_t - 5)
-            window_hi = min(T, center_t + 6)
-            
-            sub_scores = sim_matrix[i, window_lo:window_hi]
-            top_local_indices = np.argsort(-sub_scores)[:3]
-
-            cands = []
-            for loc_idx in top_local_indices:
-                t_idx = window_lo + int(loc_idx)
-                f_doc = video_frames[t_idx]
-                f_id = f_doc.get("frame_id", t_idx)
-                sc = max(0.01, float(sim_matrix[i, t_idx]))
-                cands.append((f_id, sc, t_idx))
-
-            # Loại trùng frame_id
-            unique_cands = {}
-            for fid, sc, tidx in cands:
-                if fid not in unique_cands or sc > unique_cands[fid][0]:
-                    unique_cands[fid] = (sc, tidx)
-
-            event_candidates.append([(fid, sc) for fid, (sc, _) in unique_cands.items()])
-
-        # Tích Descartes (Cartesian product)
-        all_combos = []
-        for combo in product(*event_candidates):
-            frame_seq = [item[0] for item in combo]
-            scores = [item[1] for item in combo]
-
-            # Kiểm tra thứ tự tăng dần ngặt: f_0 < f_1 < ... < f_{N-1}
-            is_strictly_monotonic = all(frame_seq[k] < frame_seq[k + 1] for k in range(N - 1))
-            if not is_strictly_monotonic:
-                continue
-
-            # Kiểm tra NMS gap tối thiểu giữa các frame
-            is_valid_gap = all(frame_seq[k + 1] - frame_seq[k] >= min_frame_gap for k in range(N - 1))
-            if not is_valid_gap:
-                continue
-
-            joint_prob = prod(scores)
-            all_combos.append((frame_seq, joint_prob))
-
-        all_combos.sort(key=lambda x: x[1], reverse=True)
-
-        results = []
-        for frame_seq, prob in all_combos[:limit]:
-            seq_str = ",".join(str(f) for f in frame_seq)
-            results.append({
-                "video_id": video_id,
-                "frame_sequence": frame_seq,
-                "submission_code": f"TR-{video_id}-{seq_str}",
-                "confidence_score": round(prob, 6),
-            })
-
-        return results
-
-    def _format_aligned_events(
-        self,
-        video_frames: list[dict[str, Any]],
-        sim_matrix: np.ndarray,
-        dp_path: list[int],
-        event_descriptions: list[str],
-    ) -> list[dict[str, Any]]:
-        """Định dạng kết quả căn chỉnh chuỗi sự kiện phục vụ hiển thị UI."""
-        results = []
-        for i, t_idx in enumerate(dp_path):
-            f_doc = video_frames[t_idx]
-            stamp = f_doc.get("frame_stamp") or 0.0
-            results.append({
-                "event_index": i + 1,
-                "event_description": event_descriptions[i],
-                "frame_id": f_doc.get("frame_id", t_idx),
-                "frame_stamp": stamp,
-                "timestamp_ms": int(stamp * 1000),
-                "similarity_score": float(sim_matrix[i, t_idx]),
-                "ocr_text": f_doc.get("ocr_text", ""),
-                "path": f_doc.get("path", ""),
-                "video_url": f_doc.get("video_url", ""),
-            })
-        return results
+        out.sort(key=lambda x: x[1], reverse=True)
+        return [idx for idx, _ in out]

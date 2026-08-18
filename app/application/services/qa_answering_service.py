@@ -13,6 +13,39 @@ from app.application.services.hybrid_search_service import HybridSearchService
 
 logger = logging.getLogger(__name__)
 
+# Danh sách các model Gemini ưu tiên từ mới nhất đến fallback
+GEMINI_MODELS = [
+    "gemini-3.6-flash",
+    "gemini-2.5-flash",
+    "gemini-1.5-flash",
+    "gemini-2.0-flash",
+    "gemini-1.5-pro",
+]
+
+
+def call_gemini_api(prompt: str, api_key: str) -> Optional[str]:
+    """Gọi Google Gemini API với cơ chế tự động thử model khả dụng (Auto Fallback)."""
+    if not api_key:
+        return None
+
+    try:
+        from google import genai
+        client = genai.Client(api_key=api_key)
+        for model_name in GEMINI_MODELS:
+            try:
+                resp = client.models.generate_content(
+                    model=model_name,
+                    contents=prompt,
+                )
+                if resp and resp.text:
+                    return resp.text.strip()
+            except Exception as model_err:
+                logger.debug("Model %s không khả dụng (%s), thử model tiếp theo...", model_name, model_err)
+                continue
+    except Exception as e:
+        logger.error("Lỗi khi kết nối Google Gemini API: %s", e)
+    return None
+
 
 def parse_query_with_llm(raw_text: str) -> dict[str, Any]:
     """Sử dụng 100% Gemini LLM (không hardcode từ khóa/quy tắc) để phân tích ngữ nghĩa sâu của câu truy vấn thành các luồng tìm kiếm đa phương thức."""
@@ -23,6 +56,9 @@ def parse_query_with_llm(raw_text: str) -> dict[str, Any]:
             "ocr_keywords": [],
             "asr_keywords": [],
         }
+
+    from dotenv import load_dotenv
+    load_dotenv()
 
     clean_text = raw_text.strip()
     api_key = os.getenv("GEMINI_API_KEY", "").strip()
@@ -36,32 +72,27 @@ def parse_query_with_llm(raw_text: str) -> dict[str, Any]:
             "asr_keywords": [clean_text],
         }
 
-    try:
-        from google import genai
-        client = genai.Client(api_key=api_key)
-        prompt = f"""Bạn là hệ thống AI phân tích truy vấn video đa phương thức (Multimodal Video Retrieval) cho cuộc thi AI Challenge.
+    prompt = f"""Bạn là hệ thống AI phân tích truy vấn video đa phương thức (Multimodal Video Retrieval) cho cuộc thi AI Challenge.
 Phân tích yêu cầu hoặc câu hỏi sau của người dùng: "{clean_text}"
 
 Hãy trích xuất và trả về đúng 1 JSON object hợp lệ (không kèm bất kỳ văn bản giải thích nào khác):
 {{
-  "visual_description_en": "Mô tả hình ảnh trực quan khách quan bằng tiếng Anh cho mô hình Text-to-Image (ví dụ: 'a multi-vehicle traffic accident on the road with damaged cars')",
-  "visual_description_vi": "Mô tả hình ảnh trực quan bằng tiếng Việt loại bỏ các từ để hỏi (ví dụ: 'vụ tai nạn giao thông xe ô tô va chạm trên đường')",
+  "visual_description_en": "Mô tả hình ảnh trực quan khách quan bằng tiếng Anh cho mô hình Text-to-Image (ví dụ: 'a classroom with teacher explaining lessons on the blackboard')",
+  "visual_description_vi": "Mô tả hình ảnh trực quan bằng tiếng Việt loại bỏ các từ để hỏi (ví dụ: 'lớp học bài giảng giáo viên trên bảng')",
   "ocr_keywords": ["danh sách 2-4 từ/cụm từ ngắn gọn tiếng Việt có khả năng xuất hiện dưới dạng chữ tiêu đề trên video"],
   "asr_keywords": ["danh sách 2-4 từ/cụm từ ngắn gọn tiếng Việt có khả năng được nói trong lời thoại video"]
 }}"""
 
-        resp = client.models.generate_content(
-            model="gemini-2.0-flash",
-            contents=prompt,
-        )
-        raw_resp = resp.text.strip()
+    raw_resp = call_gemini_api(prompt, api_key)
+    if raw_resp:
         m = re.search(r'\{.*\}', raw_resp, re.DOTALL)
         if m:
-            data = json.loads(m.group())
-            logger.info("Gemini LLM Query Decomposition: %s", data)
-            return data
-    except Exception as e:
-        logger.error("Lỗi khi gọi Gemini LLM Query Decomposition: %s", e)
+            try:
+                data = json.loads(m.group())
+                logger.info("Gemini LLM Query Decomposition: %s", data)
+                return data
+            except Exception as je:
+                logger.warning("JSON parse error: %s", je)
 
     return {
         "visual_description_en": clean_text,
@@ -106,7 +137,23 @@ class QAAnsweringService:
                 "results": [],
             }
 
+        from dotenv import load_dotenv
+        load_dotenv()
+
         clean_q = question.strip()
+        api_key = os.getenv("GEMINI_API_KEY", "").strip()
+
+        if not api_key:
+            return {
+                "ok": False,
+                "error": "Chưa cấu hình GEMINI_API_KEY trong file .env!",
+                "answer": "",
+                "evidence_frame": None,
+                "submission_code": "",
+                "candidate_frames": [],
+                "results": [],
+            }
+
         parsed = parse_query_with_llm(clean_q)
         visual_vi = parsed.get("visual_description_vi") or clean_q
         ocr_kws = parsed.get("ocr_keywords") or []
@@ -154,9 +201,10 @@ class QAAnsweringService:
 
         if not unique_candidates:
             return {
-                "ok": True,
+                "ok": False,
+                "error": "Không tìm thấy thông tin phù hợp trong dữ liệu video",
                 "question": clean_q,
-                "answer": "Không tìm thấy thông tin phù hợp trong dữ liệu video",
+                "answer": "",
                 "evidence_frame": None,
                 "submission_code": "",
                 "candidate_frames": [],
@@ -189,8 +237,20 @@ class QAAnsweringService:
                 "text": f"Video: {v_id}, Frame: {f_id}, Thời gian: {stamp:.1f}s, Chữ OCR: '{ocr_t}', Lời thoại ASR: '{asr_t}'"
             })
 
-        # 5. Gemini 2.0 Flash đọc ngữ cảnh thực tế và suy luận câu trả lời chính xác
-        best_answer, best_evidence_idx = self._infer_answer_with_llm(clean_q, context_items)
+        # 5. Gemini LLM đọc ngữ cảnh thực tế và suy luận câu trả lời chính xác
+        best_answer, best_evidence_idx = self._infer_answer_with_llm(clean_q, context_items, api_key)
+
+        if not best_answer:
+            return {
+                "ok": False,
+                "error": "Không thể suy luận được đáp án từ ngữ cảnh video",
+                "question": clean_q,
+                "answer": "",
+                "evidence_frame": None,
+                "submission_code": "",
+                "candidate_frames": unique_candidates[:top_k],
+                "results": [],
+            }
 
         evidence_item = context_items[best_evidence_idx] if best_evidence_idx < len(context_items) else context_items[0]
         evidence_doc = evidence_item["doc"]
@@ -223,21 +283,14 @@ class QAAnsweringService:
             "candidate_frames": unique_candidates[:top_k],
         }
 
-    def _infer_answer_with_llm(self, question: str, context_items: list[dict]) -> tuple[str, int]:
-        """Sử dụng 100% Gemini 2.0 Flash để đọc ngữ cảnh OCR/ASR và trả về đáp án ngắn gọn nhất (không dùng luật cứng)."""
-        if not context_items:
-            return "Không tìm thấy thông tin trong video", 0
+    def _infer_answer_with_llm(self, question: str, context_items: list[dict], api_key: str) -> tuple[Optional[str], int]:
+        """Sử dụng 100% Gemini LLM để đọc ngữ cảnh OCR/ASR và trả về đáp án ngắn gọn nhất (không dùng luật cứng)."""
+        if not context_items or not api_key:
+            return None, 0
 
         context_str = "\n".join([f"[{item['index']}] {item['text']}" for item in context_items])
-        api_key = os.getenv("GEMINI_API_KEY", "").strip()
 
-        if not api_key:
-            return "Vui lòng nhập GEMINI_API_KEY hợp lệ trong file .env", 0
-
-        try:
-            from google import genai
-            client = genai.Client(api_key=api_key)
-            prompt = f"""Bạn là trợ lý AI chuyên gia giải bài toán Video Question Answering (AIC 2026).
+        prompt = f"""Bạn là trợ lý AI chuyên gia giải bài toán Video Question Answering (AIC 2026).
 Dưới đây là các đoạn thông tin thực tế được trích xuất từ các khung hình và lời thoại video trong cơ sở dữ liệu:
 
 NGỮ CẢNH TRÍCH XUẤT TỪ VIDEO:
@@ -251,11 +304,8 @@ YÊU CẦU TRẢ LỜI:
 3. Đáp án phải cực kỳ ngắn gọn (chỉ gồm con số, số lượng người, tên riêng hoặc danh từ ngắn nhất, ví dụ: '4 người thương vong', '3 người bị thương', 'xe tải', 'Vĩnh Phú', '60 giây'). Tuyệt đối không viết câu giải thích dài dòng.
 Ví dụ mẫu: 4 người thương vong | [1]"""
 
-            resp = client.models.generate_content(
-                model="gemini-2.0-flash",
-                contents=prompt,
-            )
-            raw_text = resp.text.strip()
+        raw_text = call_gemini_api(prompt, api_key)
+        if raw_text:
             if "|" in raw_text:
                 parts = raw_text.split("|")
                 ans = parts[0].strip().strip('"').strip("'")
@@ -266,6 +316,5 @@ Ví dụ mẫu: 4 người thương vong | [1]"""
                 return ans, evidence_idx
             else:
                 return raw_text.strip().split("\n")[0], 0
-        except Exception as e:
-            logger.error("Lỗi khi Gemini LLM suy luận đáp án QA: %s", e)
-            return f"Lỗi gọi Gemini API ({e})", 0
+
+        return None, 0

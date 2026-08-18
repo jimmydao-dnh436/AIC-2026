@@ -232,3 +232,58 @@ class QdrantVectorStore:
             vec = self._memory_vectors[idx]
             return vec.tolist() if hasattr(vec, "tolist") else list(vec)
         return None
+
+    def video_matrix(self, video_id: str, using: str = "jina") -> tuple[list[int], list[int], list[dict], np.ndarray]:
+        """Lấy toàn bộ keyframe của 1 video cùng ma trận vector đặc trưng [T, D] chuẩn hóa L2."""
+        if not self.client:
+            return [], [], [], np.zeros((0, 1024), dtype=np.float32)
+        try:
+            pts, _ = self.client.scroll(
+                collection_name=COLLECTION_NAME,
+                scroll_filter=Filter(must=[
+                    FieldCondition(key="video_id", match=MatchValue(value=video_id))
+                ]),
+                with_payload=True,
+                with_vectors=[using],
+                limit=10000
+            )
+            pts = sorted(pts, key=lambda p: p.payload.get("frame_id", 0) if p.payload else 0)
+            frame_ids = [p.payload.get("frame_id", 0) for p in pts]
+            orders = [p.payload.get("keyframe_order", 0) for p in pts]
+            payloads = [p.payload for p in pts]
+            vec_list = []
+            for p in pts:
+                v = p.vector
+                if isinstance(v, dict):
+                    vec_list.append(v.get(using) or list(v.values())[0])
+                elif v is not None:
+                    vec_list.append(v)
+            V = np.asarray(vec_list, dtype=np.float32) if vec_list else np.zeros((0, 1024), dtype=np.float32)
+            if V.shape[0] > 0:
+                norms = np.linalg.norm(V, axis=1, keepdims=True)
+                norms[norms == 0] = 1.0
+                V = V / norms
+            return frame_ids, orders, payloads, V
+        except Exception as e:
+            logger.error("video_matrix failed for %s: %s", video_id, e)
+            return [], [], [], np.zeros((0, 1024), dtype=np.float32)
+
+    def temporal_neighbors(self, video_id: str, keyframe_order: int, window: int = 10) -> list[dict]:
+        """Lấy danh sách các keyframe lân cận theo keyframe_order trong cùng 1 video."""
+        if not self.client:
+            return []
+        lo, hi = max(0, keyframe_order - window), keyframe_order + window
+        try:
+            pts, _ = self.client.scroll(
+                collection_name=COLLECTION_NAME,
+                scroll_filter=Filter(must=[
+                    FieldCondition(key="video_id", match=MatchValue(value=video_id)),
+                    FieldCondition(key="keyframe_order", range=Range(gte=lo, lte=hi))
+                ]),
+                with_payload=True,
+                limit=2 * window + 1
+            )
+            return sorted([p.payload for p in pts if p.payload], key=lambda x: x.get("keyframe_order", 0))
+        except Exception as e:
+            logger.error("temporal_neighbors failed for %s: %s", video_id, e)
+            return []

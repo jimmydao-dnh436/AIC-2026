@@ -31,9 +31,13 @@ class MongoMetadataRepository:
                 self.client = MongoClient(self.uri, serverSelectionTimeoutMS=5000)
                 self.client.admin.command('ping')
             self.db = self.client[self.db_name]
-            self.collection = self.db["frames"]
+            existing_cols = self.db.list_collection_names()
+            if "ocr" in existing_cols:
+                self.collection = self.db["ocr"]
+            else:
+                self.collection = self.db["frames"]
             self.collection.create_index([("idx", ASCENDING)], unique=True)
-            logger.info("Successfully connected to MongoDB at %s", self.uri)
+            logger.info("Successfully connected to MongoDB at %s (using '%s' collection)", self.uri, self.collection.name)
         except Exception as e:
             logger.warning("Could not connect to MongoDB (%s). Using fallback in-memory store.", e)
             self.client = None

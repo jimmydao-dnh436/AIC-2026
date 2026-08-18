@@ -1,44 +1,49 @@
+import os
 import logging
 from typing import Optional
 import numpy as np
 
 from app.infrastructure.qdrant.qdrant_vector_store import QdrantVectorStore
 from app.infrastructure.embedding.encoders import (
-    JinaEncoder, ClipEncoder, Beit3Encoder, translate_vi_to_en, augment_query
+    JinaEncoder, ClipEncoder, Beit3Encoder, augment_query
 )
 
 logger = logging.getLogger(__name__)
 
 
 class VectorSearchService:
-    """Dịch vụ tìm kiếm vector tương đồng trên Qdrant sử dụng mô hình BEiT-3 hoặc CLIP."""
+    """Dịch vụ tìm kiếm vector tương đồng trên Qdrant — Tối ưu hóa: 1 máy chỉ nạp 1 Model duy nhất lên RAM."""
 
     def __init__(self, qdrant_store: QdrantVectorStore):
-        """Khởi tạo các encoder và vector store."""
+        """Khởi tạo vector store và chỉ nạp DUY NHẤT 1 Model được cấu hình trong ACTIVE_MODEL."""
         self.qdrant_store = qdrant_store
-        self.jina_encoder = JinaEncoder()
-        self.clip_encoder = ClipEncoder()
-        self.beit3_encoder = Beit3Encoder()
+        
+        # Đọc cấu hình model cho máy này từ biến môi trường ACTIVE_MODEL (mặc định: jina)
+        self.active_model = (os.getenv("ACTIVE_MODEL", "jina") or "jina").strip().lower()
+        logger.info("=================================================================")
+        logger.info("🎯 KHỞI TẠO SINGLE-MODEL RETRIEVAL: MODEL ACTIVE = [%s]", self.active_model.upper())
+        logger.info("=================================================================")
 
-    def _get_encoder(self, model_name: str):
-        """Chọn mô hình mã hóa đặc trưng phù hợp theo tên model."""
-        model_name = (model_name or "jina").lower()
-        if model_name == "clip":
-            return self.clip_encoder
-        elif model_name == "beit3":
-            return self.beit3_encoder
-        return self.jina_encoder
+        if self.active_model == "clip":
+            self.encoder = ClipEncoder()
+        elif self.active_model == "beit3":
+            self.encoder = Beit3Encoder()
+        else:
+            self.active_model = "jina"
+            self.encoder = JinaEncoder()
+
+        logger.info("✅ Đã nạp thành công Encoder [%s] duy nhất cho máy này!", self.active_model.upper())
 
     def search(
         self,
         query: str,
         k: int = 100,
-        model_name: str = "jina",
+        model_name: Optional[str] = None,
         video_id: Optional[str] = None,
         augment: bool = False,
         language: str = "Vie",
     ) -> list[tuple[int, float]]:
-        """Mã hóa câu truy vấn thành vector và tìm kiếm các khung hình tương đồng nhất trên Qdrant."""
+        """Mã hóa câu truy vấn bằng Model đang chạy trên máy này và tìm kiếm trên Qdrant."""
         if not query:
             return []
 
@@ -47,15 +52,20 @@ class VectorSearchService:
         if augment:
             queries = augment_query(text_query, num=5)
 
-        encoder = self._get_encoder(model_name)
-        embeddings = encoder.encode_text(queries)
+        # Luôn sử dụng encoder duy nhất đang chạy trên máy này
+        embeddings = self.encoder.encode_text(queries)
         if len(embeddings) == 0:
             return []
 
         all_results: list[list[tuple[int, float]]] = []
         for i in range(len(embeddings)):
             vec = embeddings[i].tolist()
-            res = self.qdrant_store.vector_search(query_vector=vec, k=k, video_id=video_id, model_name=model_name)
+            res = self.qdrant_store.vector_search(
+                query_vector=vec,
+                k=k,
+                video_id=video_id,
+                model_name=self.active_model
+            )
             all_results.append(res)
 
         if len(all_results) == 1:

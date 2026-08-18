@@ -5,7 +5,7 @@ import numpy as np
 
 from app.infrastructure.qdrant.qdrant_vector_store import QdrantVectorStore
 from app.infrastructure.embedding.encoders import (
-    JinaEncoder, ClipEncoder, Beit3Encoder, augment_query
+    get_encoder, augment_query
 )
 
 logger = logging.getLogger(__name__)
@@ -24,14 +24,7 @@ class VectorSearchService:
         logger.info("🎯 KHỞI TẠO SINGLE-MODEL RETRIEVAL: MODEL ACTIVE = [%s]", self.active_model.upper())
         logger.info("=================================================================")
 
-        if self.active_model == "clip":
-            self.encoder = ClipEncoder()
-        elif self.active_model == "beit3":
-            self.encoder = Beit3Encoder()
-        else:
-            self.active_model = "jina"
-            self.encoder = JinaEncoder()
-
+        self.encoder = get_encoder(self.active_model)
         logger.info("✅ Đã nạp thành công Encoder [%s] duy nhất cho máy này!", self.active_model.upper())
 
     def search(

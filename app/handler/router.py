@@ -243,25 +243,29 @@ async def trake_align(
     trake_service: TRAKEAlignmentService = Depends(Provide[Container.trake_alignment_service]),
 ) -> dict:
     """Thực hiện truy xuất video và căn chỉnh chuỗi sự kiện tuần tự theo thời gian cho bài toán TRAKE."""
-    data = await request.json() or {}
-    event_descriptions = data.get("event_descriptions") or data.get("events") or []
-    if isinstance(event_descriptions, str):
-        event_descriptions = [e.strip() for e in event_descriptions.split(",") if e.strip()]
+    try:
+        data = await request.json() or {}
+        event_descriptions = data.get("event_descriptions") or data.get("events") or []
+        if isinstance(event_descriptions, str):
+            event_descriptions = [e.strip() for e in event_descriptions.split(",") if e.strip()]
 
-    if not event_descriptions:
-        for k in ["query1", "query2", "query3", "query4"]:
-            if data.get(k):
-                event_descriptions.append(data.get(k))
+        if not event_descriptions:
+            for k in ["query1", "query2", "query3", "query4"]:
+                if data.get(k):
+                    event_descriptions.append(data.get(k))
 
-    overall_description = data.get("overall_description") or data.get("query_text")
-    top_k_videos = int(data.get("top_k_videos", 5))
+        overall_description = data.get("overall_description") or data.get("query_text")
+        top_k_videos = int(data.get("top_k_videos", 5))
 
-    result = trake_service.process_trake(
-        event_descriptions=event_descriptions,
-        overall_description=overall_description,
-        top_k_videos=top_k_videos,
-    )
-    return {"ok": True, "data": result, **result}
+        result = trake_service.process_trake(
+            event_descriptions=event_descriptions,
+            overall_description=overall_description,
+            top_k_videos=top_k_videos,
+        )
+        return result
+    except Exception as e:
+        logger.error("Lỗi trong trake_align: %s", e, exc_info=True)
+        return {"ok": False, "error": f"Lỗi xử lý TRAKE: {str(e)}"}
 
 
 @router.post("/index", tags=["indexing"])

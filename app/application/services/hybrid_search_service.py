@@ -11,10 +11,15 @@ logger = logging.getLogger(__name__)
 class HybridSearchService:
     """Hợp nhất tìm kiếm ngữ nghĩa vector trên Qdrant và tìm kiếm mờ metadata trên MongoDB."""
 
-    def __init__(self, mongo_repo: MongoMetadataRepository, qdrant_store: QdrantVectorStore):
+    def __init__(
+        self,
+        mongo_repo: MongoMetadataRepository,
+        qdrant_store: QdrantVectorStore,
+        vector_service: Optional[VectorSearchService] = None,
+    ):
         """Khởi tạo kho lưu trữ MongoDB và dịch vụ tìm kiếm vector Qdrant."""
         self.mongo_repo = mongo_repo
-        self.vector_service = VectorSearchService(qdrant_store)
+        self.vector_service = vector_service or VectorSearchService(qdrant_store)
 
     def search(
         self,

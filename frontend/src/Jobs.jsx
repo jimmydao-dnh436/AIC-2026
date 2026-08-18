@@ -200,7 +200,19 @@ export default function Jobs() {
     }
   }, [queryText, ocrQuery, asrQuery, topK, videoIdFilter, taskType, model])
 
-  const handleKey = e => { if (e.key === 'Enter') doSearch() }
+  const handleKey = e => {
+    if (e.key === 'Enter') {
+      if (taskType === 'trake') {
+        if (e.ctrlKey || e.metaKey) {
+          e.preventDefault()
+          doSearch()
+        }
+      } else {
+        e.preventDefault()
+        doSearch()
+      }
+    }
+  }
 
   const doClear = () => {
     setQueryText(''); setOcrQuery(''); setAsrQuery(''); setVideoIdFilter('')
@@ -378,47 +390,68 @@ export default function Jobs() {
                   ? 'Chuoi cac su kien tuan tu TRAKE (cach nhau boi dau # hoac xuong dong):'
                   : 'Mo ta su kien bang van ban (Textual Event Description):'}
               </div>
-              <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
-                <input
-                  className={styles.searchBar}
-                  style={{
-                    flex: 1,
-                    height: '44px',
-                    padding: '0 16px',
-                    fontSize: '14.5px',
-                    borderRadius: '8px',
-                    border: taskType === 'qa' ? '1.5px solid #722ed1' : taskType === 'trake' ? '1.5px solid #fa8c16' : '1.5px solid #1677ff'
-                  }}
-                  placeholder={
-                    taskType === 'qa'
-                      ? 'Nhap cau hoi Video Q&A (vi du: co bao nhieu nguoi chet va bi thuong trong vu tai nan co nhieu xe?)...'
-                      : taskType === 'trake'
-                      ? 'Nhap chuoi su kien tuan tu (vi du: Chay da # Giam nhay # Bay qua xa ngang # Tiep dat tren dem)...'
-                      : 'Nhap mo ta su kien tu nhien (vi du: Tim video ve mot chiec xe o to mau do chay tren duong pho)...'
-                  }
-                  value={queryText}
-                  onChange={e => setQueryText(e.target.value)}
-                  onKeyDown={handleKey}
-                  autoFocus
-                />
+              <div style={{ display: 'flex', gap: '10px', alignItems: taskType === 'trake' ? 'flex-start' : 'center' }}>
+                {taskType === 'trake' ? (
+                  <textarea
+                    className={styles.searchBar}
+                    rows={3}
+                    style={{
+                      flex: 1,
+                      minHeight: '72px',
+                      padding: '10px 14px',
+                      fontSize: '14.5px',
+                      borderRadius: '8px',
+                      border: '1.5px solid #1677ff',
+                      resize: 'vertical',
+                      lineHeight: '1.5',
+                      fontFamily: 'inherit'
+                    }}
+                    placeholder={'Nhap chuoi su kien tuan tu (moi su kien 1 dong bang phim Enter, hoac ngan cach boi dau #)...'}
+                    value={queryText}
+                    onChange={e => setQueryText(e.target.value)}
+                    onKeyDown={handleKey}
+                    autoFocus
+                  />
+                ) : (
+                  <input
+                    className={styles.searchBar}
+                    style={{
+                      flex: 1,
+                      height: '44px',
+                      padding: '0 16px',
+                      fontSize: '14.5px',
+                      borderRadius: '8px',
+                      border: taskType === 'qa' ? '1.5px solid #722ed1' : '1.5px solid #1677ff'
+                    }}
+                    placeholder={
+                      taskType === 'qa'
+                        ? 'Nhap cau hoi Video Q&A (vi du: co bao nhieu nguoi chet va bi thuong trong vu tai nan co nhieu xe?)...'
+                        : 'Nhap mo ta su kien tu nhien (vi du: Tim video ve mot chiec xe o to mau do chay tren duong pho)...'
+                    }
+                    value={queryText}
+                    onChange={e => setQueryText(e.target.value)}
+                    onKeyDown={handleKey}
+                    autoFocus
+                  />
+                )}
                 <button
                   className={styles.btnPrimary}
                   style={{
-                    height: '44px',
+                    height: taskType === 'trake' ? '72px' : '44px',
                     padding: '0 24px',
                     fontSize: '14px',
                     fontWeight: 'bold',
-                    backgroundColor: taskType === 'qa' ? '#722ed1' : taskType === 'trake' ? '#fa8c16' : '#1677ff',
-                    minWidth: '150px'
+                    backgroundColor: taskType === 'qa' ? '#722ed1' : '#1677ff',
+                    minWidth: '130px'
                   }}
                   onClick={doSearch}
                   disabled={loading}
                 >
-                  {loading ? <Spin size="small" /> : taskType === 'qa' ? 'TRA LOI & TIM KIEM' : taskType === 'trake' ? 'CAN CHINH & TIM KIEM' : 'TIM KIEM'}
+                  {loading ? <Spin size="small" /> : 'Search'}
                 </button>
                 <button
                   className={styles.btnSecondary}
-                  style={{ height: '44px', padding: '0 18px' }}
+                  style={{ height: taskType === 'trake' ? '72px' : '44px', padding: '0 18px' }}
                   onClick={doClear}
                 >
                   Reset
@@ -556,32 +589,27 @@ export default function Jobs() {
         {taskType === 'trake' && trakeResult && trakeResult.ok && (
           <div style={{
             background: '#ffffff',
-            border: '1.5px solid #ffa940',
+            border: '1.5px solid #91caff',
             borderRadius: '12px',
             padding: '20px',
             marginBottom: '24px',
-            boxShadow: '0 4px 16px rgba(250, 140, 22, 0.10)'
+            boxShadow: '0 4px 16px rgba(22, 119, 255, 0.08)'
           }}>
             {/* TRAKE Header */}
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px', borderBottom: '1px solid #ffe7ba', paddingBottom: '14px', marginBottom: '16px' }}>
-              <div>
-                <div style={{ fontSize: '17px', fontWeight: 'bold', color: '#d46b08' }}>
-                  KET QUA TRAKE — GIAI DOAN 1: KHOA VIDEO & GIAI DOAN 2: CAN CHINH CHUOI SU KIEN
-                </div>
-                <div style={{ fontSize: '13px', color: '#8c8c8c', marginTop: '4px' }}>
-                  Thuat toan Viterbi Dynamic Programming da can chinh chuoi khoanh khac don dieu tang dan theo thoi gian.
-                </div>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px', borderBottom: '1px solid #e6f4ff', paddingBottom: '12px', marginBottom: '16px' }}>
+              <div style={{ fontSize: '17px', fontWeight: 'bold', color: '#1677ff' }}>
+                KET QUA TRAKE
               </div>
-              <Tag color="orange" style={{ fontSize: '14px', padding: '4px 12px', fontWeight: 'bold' }}>
-                Video Muc Tieu: {trakeResult.stage1_retrieval?.selected_video_id || trakeResult.submission?.video_id}
+              <Tag color="blue" style={{ fontSize: '13.5px', padding: '3px 12px', fontWeight: 'bold' }}>
+                Target Video: {trakeResult.stage1_retrieval?.selected_video_id || trakeResult.submission?.video_id}
               </Tag>
             </div>
 
-            {/* Official BTC Submission Code Banner */}
-            <div style={{ background: '#fffbe6', border: '1.5px dashed #ffe58f', padding: '12px 16px', borderRadius: '8px', marginBottom: '18px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px' }}>
+            {/* Official BTC Submission Code Banner (English + Blue/White Theme) */}
+            <div style={{ background: '#f0f5ff', border: '1.5px dashed #adc6ff', padding: '12px 16px', borderRadius: '8px', marginBottom: '18px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px' }}>
               <div>
-                <span style={{ fontSize: '13px', color: '#8c6b00', fontWeight: 'bold', marginRight: '8px' }}>MA NOP CHUAN BTC (Format: video_id, f1, f2...):</span>
-                <code style={{ fontSize: '16px', color: '#d46b08', fontWeight: 'bold', fontFamily: 'monospace' }}>
+                <span style={{ fontSize: '13px', color: '#0958d9', fontWeight: 'bold', marginRight: '8px' }}>BTC SUBMISSION CODE (Format: video_id, f1, f2...):</span>
+                <code style={{ fontSize: '16px', color: '#1677ff', fontWeight: 'bold', fontFamily: 'monospace' }}>
                   {trakeResult.submission?.submission_code}
                 </code>
               </div>
@@ -591,14 +619,14 @@ export default function Jobs() {
                   style={{ background: '#52c41a', color: '#fff', border: 'none', padding: '6px 14px', borderRadius: '6px', cursor: 'pointer', fontWeight: 'bold' }}
                   onClick={() => {
                     navigator.clipboard.writeText(trakeResult.submission.submission_code)
-                    message.success(`Da copy ma nop BTC: ${trakeResult.submission.submission_code}`)
+                    message.success(`Copied: ${trakeResult.submission.submission_code}`)
                   }}
                 >
-                  Copy Ma Nop BTC
+                  Copy Submission Code
                 </button>
                 <button
                   className={styles.btnAction}
-                  style={{ background: '#fa8c16', color: '#fff', border: 'none', padding: '6px 14px', borderRadius: '6px', cursor: 'pointer', fontWeight: 'bold' }}
+                  style={{ background: '#1677ff', color: '#fff', border: 'none', padding: '6px 14px', borderRadius: '6px', cursor: 'pointer', fontWeight: 'bold' }}
                   onClick={() => {
                     setAnsInf({
                       type: 'trake',
@@ -609,14 +637,14 @@ export default function Jobs() {
                     setAnsOpen(true)
                   }}
                 >
-                  Mo Form Nop TRAKE
+                  Submit TRAKE
                 </button>
                 <button
                   className={styles.btnAction}
-                  style={{ background: '#1677ff', color: '#fff', border: 'none', padding: '6px 14px', borderRadius: '6px', cursor: 'pointer' }}
+                  style={{ background: '#0958d9', color: '#fff', border: 'none', padding: '6px 14px', borderRadius: '6px', cursor: 'pointer' }}
                   onClick={() => setShowPortfolio(!showPortfolio)}
                 >
-                  {showPortfolio ? 'Dong Bang 100 Bien The' : 'Xem 100 Bien The Portfolio (R@k)'}
+                  {showPortfolio ? 'Hide 100 Portfolio' : 'View 100 Portfolio (R@k)'}
                 </button>
               </div>
             </div>
@@ -633,8 +661,8 @@ export default function Jobs() {
                 const imgUrl = makeImageUrl(ev)
                 return (
                   <div key={idx} style={{
-                    background: '#fafafa',
-                    border: '1.5px solid #d9d9d9',
+                    background: '#ffffff',
+                    border: '1.5px solid #d9e8ff',
                     borderRadius: '10px',
                     overflow: 'hidden',
                     display: 'flex',
@@ -642,9 +670,9 @@ export default function Jobs() {
                     boxShadow: '0 2px 6px rgba(0,0,0,0.04)'
                   }}>
                     {/* Event Header */}
-                    <div style={{ background: '#fa8c16', color: '#fff', padding: '6px 12px', fontWeight: 'bold', fontSize: '13px', display: 'flex', justifyContent: 'space-between' }}>
+                    <div style={{ background: '#1677ff', color: '#fff', padding: '6px 12px', fontWeight: 'bold', fontSize: '13px', display: 'flex', justifyContent: 'space-between' }}>
                       <span>Event {ev.event_index}</span>
-                      <span style={{ fontSize: '11.5px', background: 'rgba(0,0,0,0.2)', padding: '1px 6px', borderRadius: '4px' }}>
+                      <span style={{ fontSize: '11.5px', background: 'rgba(255,255,255,0.25)', padding: '1px 6px', borderRadius: '4px' }}>
                         {(ev.similarity_score * 100).toFixed(1)}%
                       </span>
                     </div>
@@ -687,7 +715,7 @@ export default function Jobs() {
                         <span>{ev.frame_stamp}s ({ev.timestamp_ms}ms)</span>
                       </div>
                       {ev.ocr_text && (
-                        <div style={{ fontSize: '11px', color: '#d46b08', background: '#fff7e6', padding: '4px 6px', borderRadius: '4px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={ev.ocr_text}>
+                        <div style={{ fontSize: '11px', color: '#0958d9', background: '#f0f5ff', padding: '4px 6px', borderRadius: '4px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={ev.ocr_text}>
                           OCR: {ev.ocr_text}
                         </div>
                       )}
@@ -697,20 +725,20 @@ export default function Jobs() {
                     <div style={{ padding: '8px 12px', background: '#f5f5f5', borderTop: '1px solid #f0f0f0', display: 'flex', gap: '6px' }}>
                       {ev.video_url && (
                         <button
-                          style={{ flex: 1, padding: '4px 0', fontSize: '11.5px', background: '#1677ff', color: '#fff', border: 'none', borderRadius: '4px', cursor: 'pointer' }}
+                          style={{ flex: 1, padding: '4px 0', fontSize: '11.5px', background: '#1677ff', color: '#fff', border: 'none', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold' }}
                           onClick={() => setYtUrl({ url: ev.video_url, start: Math.max(0, ev.frame_stamp - 2) })}
                         >
-                          Phat Video
+                          Play Video
                         </button>
                       )}
                       <button
-                        style={{ flex: 1, padding: '4px 0', fontSize: '11.5px', background: '#fff', border: '1px solid #d9d9d9', borderRadius: '4px', cursor: 'pointer' }}
+                        style={{ flex: 1, padding: '4px 0', fontSize: '11.5px', background: '#fff', border: '1px solid #adc6ff', color: '#1677ff', borderRadius: '4px', cursor: 'pointer', fontWeight: '500' }}
                         onClick={() => {
                           setSelectedFrame(ev)
                           setInforOpen(true)
                         }}
                       >
-                        Chi tiet
+                        Details
                       </button>
                     </div>
                   </div>
@@ -720,7 +748,7 @@ export default function Jobs() {
 
             {/* Collapsible 100 Variations Portfolio Table */}
             {showPortfolio && trakeResult.submission?.all_submissions && (
-              <div style={{ marginTop: '20px', borderTop: '1px solid #ffe7ba', paddingTop: '16px' }}>
+              <div style={{ marginTop: '20px', borderTop: '1px solid #e6f4ff', paddingTop: '16px' }}>
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '10px' }}>
                   <div style={{ fontSize: '15px', fontWeight: 'bold', color: '#1f1f1f' }}>
                     DANH SACH 100 BIEN THE NOP BAI (PORTFOLIO VARIATIONS — TOI UU FINAL SCORE R@k):

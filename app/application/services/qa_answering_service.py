@@ -1,8 +1,9 @@
 import os
 import re
+import json
 import logging
 from typing import Optional, Any
-import concurrent.futures
+from concurrent.futures import ThreadPoolExecutor
 
 from app.infrastructure.mongodb.mongo_repository import MongoMetadataRepository
 from app.infrastructure.qdrant.qdrant_vector_store import QdrantVectorStore
@@ -13,8 +14,65 @@ from app.application.services.hybrid_search_service import HybridSearchService
 logger = logging.getLogger(__name__)
 
 
+def parse_query_with_llm(raw_text: str) -> dict[str, Any]:
+    """Sử dụng 100% Gemini LLM (không hardcode từ khóa/quy tắc) để phân tích ngữ nghĩa sâu của câu truy vấn thành các luồng tìm kiếm đa phương thức."""
+    if not raw_text or not raw_text.strip():
+        return {
+            "visual_description_en": "",
+            "visual_description_vi": "",
+            "ocr_keywords": [],
+            "asr_keywords": [],
+        }
+
+    clean_text = raw_text.strip()
+    api_key = os.getenv("GEMINI_API_KEY", "").strip()
+
+    if not api_key:
+        logger.warning("GEMINI_API_KEY chưa được cấu hình trong .env!")
+        return {
+            "visual_description_en": clean_text,
+            "visual_description_vi": clean_text,
+            "ocr_keywords": [clean_text],
+            "asr_keywords": [clean_text],
+        }
+
+    try:
+        from google import genai
+        client = genai.Client(api_key=api_key)
+        prompt = f"""Bạn là hệ thống AI phân tích truy vấn video đa phương thức (Multimodal Video Retrieval) cho cuộc thi AI Challenge.
+Phân tích yêu cầu hoặc câu hỏi sau của người dùng: "{clean_text}"
+
+Hãy trích xuất và trả về đúng 1 JSON object hợp lệ (không kèm bất kỳ văn bản giải thích nào khác):
+{{
+  "visual_description_en": "Mô tả hình ảnh trực quan khách quan bằng tiếng Anh cho mô hình Text-to-Image (ví dụ: 'a multi-vehicle traffic accident on the road with damaged cars')",
+  "visual_description_vi": "Mô tả hình ảnh trực quan bằng tiếng Việt loại bỏ các từ để hỏi (ví dụ: 'vụ tai nạn giao thông xe ô tô va chạm trên đường')",
+  "ocr_keywords": ["danh sách 2-4 từ/cụm từ ngắn gọn tiếng Việt có khả năng xuất hiện dưới dạng chữ tiêu đề trên video"],
+  "asr_keywords": ["danh sách 2-4 từ/cụm từ ngắn gọn tiếng Việt có khả năng được nói trong lời thoại video"]
+}}"""
+
+        resp = client.models.generate_content(
+            model="gemini-2.0-flash",
+            contents=prompt,
+        )
+        raw_resp = resp.text.strip()
+        m = re.search(r'\{.*\}', raw_resp, re.DOTALL)
+        if m:
+            data = json.loads(m.group())
+            logger.info("Gemini LLM Query Decomposition: %s", data)
+            return data
+    except Exception as e:
+        logger.error("Lỗi khi gọi Gemini LLM Query Decomposition: %s", e)
+
+    return {
+        "visual_description_en": clean_text,
+        "visual_description_vi": clean_text,
+        "ocr_keywords": [clean_text],
+        "asr_keywords": [clean_text],
+    }
+
+
 class QAAnsweringService:
-    """Động cơ suy luận câu trả lời ngắn và trích xuất bằng chứng cho bài toán Video Question Answering."""
+    """Động cơ suy luận câu trả lời ngắn và trích xuất bằng chứng cho bài toán Video Question Answering dựa hoàn toàn trên LLM."""
 
     def __init__(
         self,
@@ -24,7 +82,6 @@ class QAAnsweringService:
         asr_service: ASRSearchService,
         hybrid_service: HybridSearchService,
     ):
-        """Khởi tạo các repository và service phục vụ truy xuất đa kênh."""
         self.mongo_repo = mongo_repo
         self.qdrant_store = qdrant_store
         self.ocr_service = ocr_service
@@ -35,9 +92,9 @@ class QAAnsweringService:
         self,
         question: str,
         video_id_filter: Optional[str] = None,
-        top_k: int = 10,
+        top_k: int = 20,
     ) -> dict[str, Any]:
-        """Tiếp nhận câu hỏi, truy xuất ngữ cảnh đa kênh và suy luận câu trả lời ngắn kèm mã nộp bài."""
+        """Quy trình Video QA chuẩn mực: LLM Phân tích đa luồng -> Đa truy xuất song song (Vector + OCR + ASR) -> LLM Đọc ngữ cảnh thực tế & Trả lời."""
         if not question or not question.strip():
             return {
                 "ok": False,
@@ -45,28 +102,53 @@ class QAAnsweringService:
                 "answer": "",
                 "evidence_frame": None,
                 "submission_code": "",
-                "candidate_frames": []
+                "candidate_frames": [],
+                "results": [],
             }
 
         clean_q = question.strip()
-        search_terms = self._extract_keywords(clean_q)
-        candidate_docs: list[dict[str, Any]] = []
+        parsed = parse_query_with_llm(clean_q)
+        visual_vi = parsed.get("visual_description_vi") or clean_q
+        ocr_kws = parsed.get("ocr_keywords") or []
+        asr_kws = parsed.get("asr_keywords") or []
 
-        for term in search_terms[:3]:
-            ocr_docs = self.ocr_service.search(ocr_query=term, video_id=video_id_filter, k=5)
-            candidate_docs.extend(ocr_docs)
+        # 1. Truy xuất đa luồng song song trên 3 kênh dữ liệu
+        def _fetch_asr():
+            res = []
+            for kw in asr_kws:
+                if kw and len(kw.strip()) >= 2:
+                    docs = self.asr_service.search(asr_query=kw.strip(), video_id=video_id_filter, k=8)
+                    res.extend(docs)
+            return res
 
-        asr_docs = self.asr_service.search(asr_query=clean_q, video_id=video_id_filter, k=5)
-        candidate_docs.extend(asr_docs)
+        def _fetch_ocr():
+            res = []
+            for kw in ocr_kws:
+                if kw and len(kw.strip()) >= 2:
+                    docs = self.ocr_service.search(ocr_query=kw.strip(), video_id=video_id_filter, k=8)
+                    res.extend(docs)
+            return res
 
-        hybrid_docs = self.hybrid_service.search(query1=clean_q, video_id=video_id_filter, k=10)
-        candidate_docs.extend(hybrid_docs)
+        def _fetch_vector():
+            return self.hybrid_service.search(query1=visual_vi, video_id=video_id_filter, k=top_k, skip_llm=True)
 
+        with ThreadPoolExecutor(max_workers=3) as executor:
+            fut_asr = executor.submit(_fetch_asr)
+            fut_ocr = executor.submit(_fetch_ocr)
+            fut_vec = executor.submit(_fetch_vector)
+
+            asr_results = fut_asr.result()
+            ocr_results = fut_ocr.result()
+            vector_results = fut_vec.result()
+
+        candidate_docs = asr_results + ocr_results + vector_results
+
+        # 2. Hợp nhất và lọc trùng lặp
         seen_idx = set()
         unique_candidates = []
         for doc in candidate_docs:
             idx = doc.get("idx")
-            if idx not in seen_idx:
+            if idx is not None and idx not in seen_idx:
                 seen_idx.add(idx)
                 unique_candidates.append(doc)
 
@@ -74,14 +156,25 @@ class QAAnsweringService:
             return {
                 "ok": True,
                 "question": clean_q,
-                "answer": "Không tìm thấy thông tin phù hợp trong dữ liệu",
+                "answer": "Không tìm thấy thông tin phù hợp trong dữ liệu video",
                 "evidence_frame": None,
                 "submission_code": "",
-                "candidate_frames": []
+                "candidate_frames": [],
+                "results": [],
             }
 
+        # 3. Bổ sung đầy đủ siêu dữ liệu (video_url, path, frame_stamp, fps) từ Qdrant Local
+        all_indices = [int(doc.get("idx")) for doc in unique_candidates if doc.get("idx") is not None]
+        payloads = self.qdrant_store.get_payload_by_indices(all_indices)
+        payload_map = {int(p.get("idx")): p for p in payloads if p and p.get("idx") is not None}
+        for d in unique_candidates:
+            idx = d.get("idx")
+            if idx is not None and int(idx) in payload_map:
+                d.update(payload_map[int(idx)])
+
+        # 4. Gom toàn bộ thông tin ngữ cảnh thực tế (OCR + ASR) của các ứng viên
         context_items = []
-        for i, d in enumerate(unique_candidates[:10], 1):
+        for i, d in enumerate(unique_candidates[:15], 1):
             v_id = d.get("video_id") or d.get("L", "")
             f_id = d.get("frame_id", 0)
             stamp = d.get("frame_stamp") or 0.0
@@ -93,85 +186,76 @@ class QAAnsweringService:
                 "video_id": v_id,
                 "frame_id": f_id,
                 "timestamp_ms": int(stamp * 1000),
-                "text": f"Video: {v_id}, Frame: {f_id}, OCR: '{ocr_t}', ASR: '{asr_t}'"
+                "text": f"Video: {v_id}, Frame: {f_id}, Thời gian: {stamp:.1f}s, Chữ OCR: '{ocr_t}', Lời thoại ASR: '{asr_t}'"
             })
 
-        best_answer, best_evidence_idx = self._infer_answer(clean_q, context_items)
+        # 5. Gemini 2.0 Flash đọc ngữ cảnh thực tế và suy luận câu trả lời chính xác
+        best_answer, best_evidence_idx = self._infer_answer_with_llm(clean_q, context_items)
 
-        evidence_item = context_items[best_evidence_idx] if context_items else None
-        evidence_doc = evidence_item["doc"] if evidence_item else unique_candidates[0]
+        evidence_item = context_items[best_evidence_idx] if best_evidence_idx < len(context_items) else context_items[0]
+        evidence_doc = evidence_item["doc"]
 
         best_video_id = evidence_doc.get("video_id") or evidence_doc.get("L", "")
         best_stamp_ms = int((evidence_doc.get("frame_stamp") or 0.0) * 1000)
 
-        clean_ans_for_submit = re.sub(r'[\s\-]+', ' ', best_answer).strip()
-        submit_code = f"QA-{clean_ans_for_submit}-{best_video_id}-{best_stamp_ms}"
+        # Định dạng chuẩn nộp bài: QA-<câu trả lời ngắn>-<video_id>-<timestamp_ms>
+        clean_ans = re.sub(r'[\s\-_,.]+', ' ', best_answer).strip()
+        submit_code = f"QA-{clean_ans}-{best_video_id}-{best_stamp_ms}"
+
+        evidence_data = {
+            "video_id": best_video_id,
+            "frame_id": evidence_doc.get("frame_id", 0),
+            "frame_stamp": evidence_doc.get("frame_stamp", 0.0),
+            "timestamp_ms": best_stamp_ms,
+            "ocr_text": evidence_doc.get("ocr_text", ""),
+            "asr_text": evidence_doc.get("asr_text", ""),
+            "video_url": evidence_doc.get("video_url", ""),
+            "path": evidence_doc.get("path", ""),
+            "score": evidence_doc.get("score", 0.95),
+        }
 
         return {
             "ok": True,
             "question": clean_q,
             "answer": best_answer,
-            "evidence_frame": {
-                "video_id": best_video_id,
-                "frame_id": evidence_doc.get("frame_id", 0),
-                "frame_stamp": evidence_doc.get("frame_stamp", 0.0),
-                "timestamp_ms": best_stamp_ms,
-                "ocr_text": evidence_doc.get("ocr_text", ""),
-                "video_url": evidence_doc.get("video_url", ""),
-                "path": evidence_doc.get("path", ""),
-            },
+            "evidence_frame": evidence_data,
             "submission_code": submit_code,
-            "candidate_frames": unique_candidates[:top_k]
+            "candidate_frames": unique_candidates[:top_k],
         }
 
-    def _extract_keywords(self, question: str) -> list[str]:
-        """Trích xuất các từ khóa thực thể và danh từ riêng từ câu hỏi tự nhiên."""
-        stop_words = {
-            "ai", "là", "gì", "ở", "đâu", "nào", "bao", "nhiêu", "mấy", "tại", "sao",
-            "như", "thế", "của", "trong", "video", "hình", "ảnh", "cho", "biết",
-            "người", "tên", "thì", "được", "có", "những", "cái", "con", "chiếc"
-        }
-        words = re.findall(r'\b\w+\b', question.lower())
-        keywords = [w for w in words if w not in stop_words and len(w) > 1]
-        bigrams = [f"{words[i]} {words[i+1]}" for i in range(len(words)-1) if words[i] not in stop_words]
-        capitals = re.findall(r'\b[A-ZÀ-Ỵ][a-zà-ỹA-ZÀ-Ỵ0-9_]*\b', question)
-
-        results = capitals + bigrams + keywords
-        return list(dict.fromkeys(results)) or [question]
-
-    def _infer_answer(self, question: str, context_items: list[dict]) -> tuple[str, int]:
-        """Sử dụng mô hình ngôn ngữ lớn (Gemini) để suy luận câu trả lời ngắn gọn nhất từ ngữ cảnh."""
+    def _infer_answer_with_llm(self, question: str, context_items: list[dict]) -> tuple[str, int]:
+        """Sử dụng 100% Gemini 2.0 Flash để đọc ngữ cảnh OCR/ASR và trả về đáp án ngắn gọn nhất (không dùng luật cứng)."""
         if not context_items:
-            return "Không tìm thấy dữ liệu", 0
+            return "Không tìm thấy thông tin trong video", 0
 
         context_str = "\n".join([f"[{item['index']}] {item['text']}" for item in context_items])
+        api_key = os.getenv("GEMINI_API_KEY", "").strip()
 
-        api_key = os.getenv("GEMINI_API_KEY", "AIzaSyAGJ52LJvwSlZqleiAB3Xioz6vjS-Xm6Mc")
+        if not api_key:
+            return "Vui lòng nhập GEMINI_API_KEY hợp lệ trong file .env", 0
+
         try:
             from google import genai
             client = genai.Client(api_key=api_key)
-            prompt = (
-                f"Bạn là hệ thống AI thi cuộc thi Video Question Answering (AIC 2026).\n"
-                f"Hãy đọc các thông tin trích xuất từ video dưới đây và trả lời câu hỏi.\n\n"
-                f"CÁC ĐOẠN TRÍCH XUẤT TỪ VIDEO:\n{context_str}\n\n"
-                f"CÂU HỎI: \"{question}\"\n\n"
-                f"QUY TẮC BẮT BUỘC:\n"
-                f"1. Trả về đúng 1 dòng theo định dạng: <ĐÁP_ÁN_NGẮN_GỌN> | [Số_thứ_tự_đoạn_bằng_chứng]\n"
-                f"2. Đáp án chỉ gồm 1 từ hoặc cụm danh từ/con số ngắn nhất trả lời chính xác câu hỏi (ví dụ: 'Vĩnh Phú', '60 giây', 'Tây Ban Nha', '5.7 cm'). Không giải thích dài dòng.\n"
-                f"Ví dụ: Vĩnh Phú | [1]"
+            prompt = f"""Bạn là trợ lý AI chuyên gia giải bài toán Video Question Answering (AIC 2026).
+Dưới đây là các đoạn thông tin thực tế được trích xuất từ các khung hình và lời thoại video trong cơ sở dữ liệu:
+
+NGỮ CẢNH TRÍCH XUẤT TỪ VIDEO:
+{context_str}
+
+CÂU HỎI CỦA NGƯỜI DÙNG: "{question}"
+
+YÊU CẦU TRẢ LỜI:
+1. Đọc kỹ ngữ cảnh và tìm đoạn thông tin trả lời đúng nhất cho câu hỏi.
+2. Trả về ĐÚNG 1 DÒNG DUY NHẤT theo định dạng: <ĐÁP_ÁN_NGẮN_NHẤT> | [Số_thứ_tự_đoạn]
+3. Đáp án phải cực kỳ ngắn gọn (chỉ gồm con số, số lượng người, tên riêng hoặc danh từ ngắn nhất, ví dụ: '4 người thương vong', '3 người bị thương', 'xe tải', 'Vĩnh Phú', '60 giây'). Tuyệt đối không viết câu giải thích dài dòng.
+Ví dụ mẫu: 4 người thương vong | [1]"""
+
+            resp = client.models.generate_content(
+                model="gemini-2.0-flash",
+                contents=prompt,
             )
-
-            def _call_gemini():
-                resp = client.models.generate_content(
-                    model="gemini-2.0-flash",
-                    contents=prompt,
-                )
-                return resp.text.strip()
-
-            with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
-                future = executor.submit(_call_gemini)
-                raw_text = future.result(timeout=4.0)
-
+            raw_text = resp.text.strip()
             if "|" in raw_text:
                 parts = raw_text.split("|")
                 ans = parts[0].strip().strip('"').strip("'")
@@ -182,14 +266,6 @@ class QAAnsweringService:
                 return ans, evidence_idx
             else:
                 return raw_text.strip().split("\n")[0], 0
-
         except Exception as e:
-            logger.warning("Gemini QA reasoning failed (%s). Using heuristic fallback.", e)
-
-        for idx, item in enumerate(context_items):
-            doc = item["doc"]
-            ocr = doc.get("ocr_text", "")
-            if ocr:
-                return ocr.split("-")[-1].strip(), idx
-
-        return "Không có đáp án", 0
+            logger.error("Lỗi khi Gemini LLM suy luận đáp án QA: %s", e)
+            return f"Lỗi gọi Gemini API ({e})", 0

@@ -42,9 +42,17 @@ function normalizeResult(r) {
 }
 
 function makeImageUrl(item) {
-  if (!item.path) return null
-  const p = item.path
+  if (!item.path && !item.video_url) return null
+  const p = item.path || ''
   if (p.startsWith('http')) return p
+
+  // Tự động trích xuất Thumbnail trực tiếp từ YouTube Video URL
+  if (item.video_url) {
+    const m = item.video_url.match(/(?:v=|\/embed\/|\.be\/)([\w-]{11})/)
+    if (m) {
+      return `https://img.youtube.com/vi/${m[1]}/hqdefault.jpg`
+    }
+  }
   return `http://localhost:8080/${p.replace(/^\/+/, '')}`
 }
 
@@ -88,9 +96,18 @@ export default function Jobs() {
 
   // ── API health ────────────────────────────────────────────────────────────
   const [apiOk, setApiOk] = useState(null)
+  const [serverModel, setServerModel] = useState('JINA')
 
   useEffect(() => {
-    checkHealth().then(() => setApiOk(true)).catch(() => setApiOk(false))
+    checkHealth()
+      .then(res => {
+        setApiOk(true)
+        if (res.data?.model_name) {
+          setServerModel(res.data.model_name)
+          setModel(res.data.active_model)
+        }
+      })
+      .catch(() => setApiOk(false))
     listVideos().then(r => setVideoIds(r.data?.video_ids ?? [])).catch(() => {})
   }, [])
 
@@ -272,11 +289,10 @@ export default function Jobs() {
             <span className={styles.statusLabel}>{apiOk === true ? 'Backend Online' : apiOk === false ? 'Offline' : 'Connecting...'}</span>
 
             <div className={styles.topkWrap}>
-              <span>Model:</span>
-              <Select value={model} onChange={setModel} size="small" style={{ width: 110 }}>
-                <Option value="beit3">BEiT-3 (1024d)</Option>
-                <Option value="clip">CLIP (1280d)</Option>
-              </Select>
+              <span>Active Model:</span>
+              <Tag color="green" style={{ fontSize: '13px', fontWeight: 'bold', padding: '2px 8px' }}>
+                ⚡ {serverModel} (1024d)
+              </Tag>
             </div>
 
             <div className={styles.topkWrap}>

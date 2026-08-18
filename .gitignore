@@ -35,7 +35,6 @@ htmlcov/
 .cache
 
 # Environment variables & secrets
-.env
 
 # Node / Frontend
 node_modules/

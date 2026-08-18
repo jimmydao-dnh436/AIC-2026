@@ -8,11 +8,6 @@ services:
     volumes:
       - ./qdrant_storage:/qdrant/storage:z
     restart: unless-stopped
-    healthcheck:
-      test: ["CMD-SHELL", "wget -q --spider http://localhost:6333/readyz || curl -s http://localhost:6333/readyz || exit 1"]
-      interval: 5s
-      timeout: 3s
-      retries: 10
 
   mongo:
     image: mongo:6.0
@@ -36,8 +31,7 @@ services:
       MONGODB_DB: aic2026
     depends_on:
       qdrant:
-        condition: service_healthy
+        condition: service_started
       mongo:
         condition: service_started
     restart: unless-stopped
-

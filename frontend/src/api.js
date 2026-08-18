@@ -22,6 +22,8 @@ const EVAL = axios.create({
 export const checkHealth  = ()       => API.get('/health')
 export const listVideos   = ()       => API.get('/videos')
 export const searchFrames = (data)   => API.post('/search', data)
+export const answerQA     = (data)   => API.post('/qa/answer', data)
+export const alignTRAKE   = (data)   => API.post('/trake/align', data)
 export const indexFrame   = (data)   => API.post('/index', data)
 
 // ── AIC Eval Server: nộp đáp án ────────────────────────────────────────────

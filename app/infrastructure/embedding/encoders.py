@@ -81,25 +81,14 @@ class JinaEncoder:
         logger.info("⏳ Đang nạp checkpoint Jina Embeddings (%s) vào RAM...", self.model_name)
         try:
             from transformers import AutoModel
-            try:
-                self.model = AutoModel.from_pretrained(
-                    self.model_name,
-                    trust_remote_code=True,
-                ).to(self.device)
-                self.model.eval()
-                logger.info("✅ Jina model '%s' (1024d) đã nạp thành công vào RAM!", self.model_name)
-                return
-            except Exception as e5:
-                logger.warning("Không nạp được %s (%s). Thử fallback qua jina-embeddings-v3...", self.model_name, e5)
-
-            # Fallback to jina-embeddings-v3 nếu v5 có vấn đề
-            fallback_name = "jinaai/jina-embeddings-v3"
             self.model = AutoModel.from_pretrained(
-                fallback_name,
+                self.model_name,
                 trust_remote_code=True,
-            ).to(self.device)
+            )
+            if self.device != "cpu":
+                self.model = self.model.to(self.device)
             self.model.eval()
-            logger.info("✅ Fallback Jina model '%s' (1024d) đã nạp thành công vào RAM!", fallback_name)
+            logger.info("✅ Jina model '%s' (1024d) đã nạp thành công vào RAM!", self.model_name)
         except Exception as e:
             logger.error("❌ Lỗi khi nạp Jina Encoder: %s", e)
             raise RuntimeError(f"Không thể khởi tạo JinaEncoder: {e}")

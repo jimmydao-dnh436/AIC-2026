@@ -1,3 +1,4 @@
+import re
 import logging
 from typing import Optional, Any
 from app.infrastructure.mongodb.mongo_repository import MongoMetadataRepository
@@ -31,6 +32,7 @@ class HybridSearchService:
         augment: bool = False,
         video_id: Optional[str] = None,
         k: int = 100,
+        skip_llm: bool = False,
     ) -> list[dict[str, Any]]:
         """Thực hiện tìm kiếm lai (Hybrid Search) kết hợp giữa Vector Qdrant, MongoDB Fuzzy và Temporal Re-ranking."""
         topk_indices = []
@@ -64,10 +66,26 @@ class HybridSearchService:
                 topk_indices = topk_fuzzy
 
         else:
+            # Sử dụng Gemini LLM phân tích từ khóa chuyên sâu nếu người dùng không nhập tay bộ lọc
+            search_ocr = text
+            search_asr = asr_text
+            target_query = query1
+            if not skip_llm and not search_ocr and not search_asr and query1:
+                from app.application.services.qa_answering_service import parse_query_with_llm
+                llm_parsed = parse_query_with_llm(query1)
+                ocr_kws = llm_parsed.get("ocr_keywords") or []
+                asr_kws = llm_parsed.get("asr_keywords") or []
+                if ocr_kws:
+                    search_ocr = ocr_kws[0]
+                if asr_kws:
+                    search_asr = asr_kws[0]
+                if llm_parsed.get("visual_description_vi"):
+                    target_query = llm_parsed["visual_description_vi"]
+
             topk_faiss = []
-            if query1:
+            if target_query:
                 topk_faiss = self._retrieve_temporal(
-                    query1=query1, query2=query2, query3=query3,
+                    query1=target_query, query2=query2, query3=query3,
                     k=k, model_name=model_name, augment=augment, video_id=video_id, language=language
                 )
 
@@ -75,8 +93,8 @@ class HybridSearchService:
                 detection=detection,
                 objects=objects,
                 operator=operator,
-                text=text,
-                asr_text=asr_text,
+                text=search_ocr,
+                asr_text=search_asr,
                 video_id=video_id,
                 k=k,
             )

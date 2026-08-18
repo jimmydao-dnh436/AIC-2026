@@ -4,7 +4,7 @@ import axios from 'axios'
 const API = axios.create({
   baseURL: '/api',   // proxied by Vite dev server → http://localhost:8000
   headers: { 'Content-Type': 'application/json' },
-  timeout: 30_000,
+  timeout: 120_000,
 })
 
 // ── AIC Evaluation Server ───────────────────────────────────────────────────

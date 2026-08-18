@@ -10,17 +10,29 @@ from qdrant_client.models import VectorParams, Distance, PointStruct, Optimizers
 
 load_dotenv()
 
-DATA_DIR = r"D:\DNH\LAB MLIoT\AIC-2026"
-BEIT3_DIR = os.path.join(DATA_DIR, "embedding-26")
-CLIP_DIR = os.path.join(DATA_DIR, "embeddings", "pe_core")
-META_DIR = os.path.join(DATA_DIR, "metadata")
-OCR_DIR = os.path.join(DATA_DIR, "ocr", "metadata")
-ASR_DIR = os.path.join(DATA_DIR, "metadata_asr_clean")
+DATA_SEARCH_DIRS = [
+    r"D:\DNH\LAB MLIoT\AIC-2026",
+    r"D:\DNH\AIC-2026",
+    os.path.join(os.getcwd(), "data"),
+]
 
-QDRANT_URL = os.getenv("QDRANT_URL", "http://localhost:6333")
-QDRANT_API_KEY = os.getenv("QDRANT_API_KEY", None)
+DATA_DIR = r"D:\DNH\LAB MLIoT\AIC-2026"
+for d in DATA_SEARCH_DIRS:
+    if os.path.exists(d):
+        DATA_DIR = d
+        break
+
+BEIT3_DIR = os.path.join(DATA_DIR, "embedding-26")
+CLIP_DIR = os.path.join(DATA_DIR, "embeddings", "pe_core") if os.path.exists(os.path.join(DATA_DIR, "embeddings", "pe_core")) else os.path.join(DATA_DIR, "pe_core")
+META_DIR = os.path.join(DATA_DIR, "metadata")
+OCR_DIR = os.path.join(DATA_DIR, "ocr", "metadata") if os.path.exists(os.path.join(DATA_DIR, "ocr", "metadata")) else os.path.join(DATA_DIR, "metadata_ocr")
+ASR_DIR = os.path.join(DATA_DIR, "metadata_asr_clean")
+JINA_DIR = os.path.join(DATA_DIR, "jina") if os.path.exists(os.path.join(DATA_DIR, "jina")) else DATA_DIR
+
+QDRANT_URL = os.getenv("QDRANT_LOCAL_URL", "http://localhost:6333")
+QDRANT_API_KEY = None
 MONGO_URI = os.getenv("MONGODB_URI", "mongodb://localhost:27017")
-DB_NAME = os.getenv("MONGODB_DB", "aic2026")
+DB_NAME = os.getenv("MONGODB_DB", "aic-2026")
 QDRANT_COLLECTION = "aic2026_keyframes"
 
 
@@ -34,21 +46,21 @@ def setup_db(args, qdrant_client, mongo_db):
     """Khởi tạo cấu trúc bảng và index cho MongoDB và Qdrant collection."""
     if args.drop:
         print("Xóa dữ liệu cũ...")
-        if not args.skip_mongo:
+        if not args.skip_mongo and mongo_db is not None:
             mongo_db.frames.drop()
             mongo_db.asr.drop()
-        if not args.skip_qdrant:
+        if not args.skip_qdrant and qdrant_client is not None:
             try:
                 qdrant_client.delete_collection(QDRANT_COLLECTION)
             except Exception:
                 pass
 
-    if not args.skip_mongo:
+    if not args.skip_mongo and mongo_db is not None:
         mongo_db.frames.create_index("idx", unique=True)
         mongo_db.frames.create_index("video_id")
         mongo_db.asr.create_index("video_id")
 
-    if not args.skip_qdrant:
+    if not args.skip_qdrant and qdrant_client is not None:
         try:
             qdrant_client.get_collection(QDRANT_COLLECTION)
         except Exception:
@@ -58,7 +70,7 @@ def setup_db(args, qdrant_client, mongo_db):
                 vectors_config={
                     "beit3": VectorParams(size=1024, distance=Distance.COSINE),
                     "clip": VectorParams(size=1280, distance=Distance.COSINE),
-                    "jina": VectorParams(size=768, distance=Distance.COSINE),
+                    "jina": VectorParams(size=1024, distance=Distance.COSINE),
                 },
                 optimizers_config=OptimizersConfigDiff(default_segment_number=2)
             )
@@ -128,21 +140,31 @@ def process_batch(batch_id, args, qdrant_client, mongo_db):
         if not args.skip_qdrant:
             clip_path = os.path.join(CLIP_DIR, batch_id, f"{video_id}.npy")
             if not os.path.exists(clip_path):
-                print("❌ Thiếu CLIP", flush=True)
-                beit3_offset += num_frames
-                continue
+                clip_path = os.path.join(CLIP_DIR, f"{video_id}.npy")
 
-            clip_vecs = np.load(clip_path)
-            beit3_vecs = beit3_all[beit3_offset : beit3_offset + num_frames]
+            clip_vecs = np.load(clip_path) if os.path.exists(clip_path) else None
+            beit3_vecs = beit3_all[beit3_offset : beit3_offset + num_frames] if beit3_all is not None else None
 
-            if len(clip_vecs) != num_frames or len(beit3_vecs) != num_frames:
-                print("❌ Số lượng vector không khớp!", flush=True)
-                beit3_offset += num_frames
-                continue
+            jina_path = os.path.join(JINA_DIR, f"{batch_id}.npy")
+            jina_vecs = None
+            if os.path.exists(jina_path):
+                jn_all = np.load(jina_path)
+                jina_vecs = jn_all[beit3_offset : beit3_offset + num_frames]
 
             points = []
             for i, item in enumerate(metadata):
                 point_id = generate_uuid(item['idx'])
+
+                vec_dict = {}
+                if beit3_vecs is not None and i < len(beit3_vecs):
+                    vec_dict["beit3"] = beit3_vecs[i].tolist()
+                if clip_vecs is not None and i < len(clip_vecs):
+                    vec_dict["clip"] = clip_vecs[i].tolist()
+                if jina_vecs is not None and i < len(jina_vecs):
+                    vec_dict["jina"] = jina_vecs[i].tolist()
+
+                if not vec_dict:
+                    continue
 
                 payload = {
                     "idx": item.get('idx'),
@@ -158,15 +180,12 @@ def process_batch(batch_id, args, qdrant_client, mongo_db):
                 points.append(
                     PointStruct(
                         id=point_id,
-                        vector={
-                            "beit3": beit3_vecs[i].tolist(),
-                            "clip": clip_vecs[i].tolist(),
-                        },
+                        vector=vec_dict,
                         payload=payload
                     )
                 )
 
-            batch_size = 100
+            batch_size = 200
             for i in range(0, len(points), batch_size):
                 qdrant_client.upsert(
                     collection_name=QDRANT_COLLECTION,

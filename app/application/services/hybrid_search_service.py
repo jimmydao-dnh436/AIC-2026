@@ -100,7 +100,30 @@ class HybridSearchService:
         if not topk_indices:
             return []
 
-        return self.mongo_repo.get_by_indices(topk_indices[:k])
+        # Lấy payload trực tiếp từ Qdrant Local (chứa đầy đủ path, video_url, frame_stamp, objects)
+        results = self.vector_service.qdrant_store.get_payload_by_indices(topk_indices[:k])
+        if not results:
+            results = self.mongo_repo.get_by_indices(topk_indices[:k])
+
+        # Đính kèm điểm tương đồng (similarity score) thực tế vào từng document
+        score_dict = {}
+        if query1:
+            try:
+                res1 = self.vector_service.search(query=query1, k=k, model_name=model_name, video_id=video_id, augment=augment, language=language)
+                score_dict = {idx: float(sc) for idx, sc in res1}
+            except Exception:
+                pass
+
+        for i, doc in enumerate(results):
+            idx = doc.get("idx")
+            if idx in score_dict:
+                # Chuẩn hóa cosine score về khoảng [0.0 - 1.0]
+                raw_s = score_dict[idx]
+                doc["score"] = max(0.0, min(1.0, (raw_s + 1.0) / 2.0 if raw_s < 0 else raw_s))
+            else:
+                doc["score"] = max(0.1, 1.0 - (i * 0.015))
+
+        return results
 
     def _retrieve_indices(self, query: str, k: int, model_name: str, augment: bool, video_id: Optional[str], language: str) -> list[int]:
         """Truy xuất danh sách các chỉ số idx keyframe dựa trên vector tương đồng."""

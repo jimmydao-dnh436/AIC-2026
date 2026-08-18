@@ -20,9 +20,17 @@ router = APIRouter()
 
 @router.get("/health", tags=["system"])
 @router.get("/api/health", tags=["system"])
-def health() -> dict:
-    """Kiểm tra trạng thái hoạt động của hệ thống backend."""
-    return {"status": "ok", "ok": True}
+@inject
+def health(
+    vector_service: VectorSearchService = Depends(Provide[Container.vector_search_service]),
+) -> dict:
+    """Kiểm tra trạng thái hoạt động của hệ thống backend và model đang active."""
+    return {
+        "status": "ok",
+        "ok": True,
+        "active_model": vector_service.active_model,
+        "model_name": vector_service.active_model.upper(),
+    }
 
 
 @router.get("/videos", tags=["utility"])

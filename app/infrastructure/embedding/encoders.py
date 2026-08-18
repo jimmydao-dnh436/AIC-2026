@@ -1,31 +1,43 @@
 import os
-import re
 import logging
-import hashlib
-import concurrent.futures
 from typing import Optional
 import numpy as np
+import torch
 
 os.environ["KMP_DUPLICATE_LIB_OK"] = "TRUE"
 logger = logging.getLogger(__name__)
 
+# Khởi tạo dịch tự động Google Translator
+_translator = None
+
 
 def translate_vi_to_en(text: str) -> str:
-    """Xử lý và làm sạch chuỗi câu truy vấn tiếng Việt."""
+    """Tự động phát hiện và dịch câu truy vấn Tiếng Việt sang Tiếng Anh chuẩn xác cho mô hình Text-Image."""
+    global _translator
     if not text or not text.strip():
         return text
-    return text.strip()
+    clean_text = text.strip()
+    try:
+        if _translator is None:
+            from deep_translator import GoogleTranslator
+            _translator = GoogleTranslator(source='auto', target='en')
+        translated = _translator.translate(clean_text)
+        if translated:
+            return translated
+    except Exception as e:
+        logger.debug("Translation fallback (%s). Using original query.", e)
+    return clean_text
 
 
 def augment_query(query: str, num: int = 5, api_key: Optional[str] = None) -> list[str]:
-    """Sử dụng mô hình ngôn ngữ lớn (Gemini) để sinh thêm các câu truy vấn biến thể Tiếng Việt đồng nghĩa."""
+    """Sử dụng Gemini sinh thêm các câu biến thể đồng nghĩa."""
     if not query or not query.strip():
         return [query]
 
     clean_query = query.strip()
     augmented = [clean_query]
-
     key = api_key or os.getenv("GEMINI_API_KEY", "AIzaSyAGJ52LJvwSlZqleiAB3Xioz6vjS-Xm6Mc")
+
     try:
         from google import genai
         client = genai.Client(api_key=key)
@@ -35,252 +47,237 @@ def augment_query(query: str, num: int = 5, api_key: Optional[str] = None) -> li
             f"cho mục đích tìm kiếm khung hình video trong cuộc thi AI Challenge, "
             f"trả về dạng một chuỗi các câu cách nhau bởi dấu #, no yapping"
         )
-
-        def _do_llm():
-            resp = client.models.generate_content(
-                model="gemini-2.0-flash",
-                contents=prompt,
-            )
-            raw = resp.text.strip()
-            parts = [p.strip() for p in raw.split("#") if p.strip()]
-            return parts
-
-        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
-            future = executor.submit(_do_llm)
-            llm_results = future.result(timeout=3.5)
-            if llm_results and len(llm_results) > 1:
-                augmented.extend(llm_results[:num])
-                return list(dict.fromkeys(augmented))
+        resp = client.models.generate_content(
+            model="gemini-2.0-flash",
+            contents=prompt,
+        )
+        raw = resp.text.strip()
+        parts = [p.strip() for p in raw.split("#") if p.strip()]
+        if parts:
+            augmented.extend(parts[:num])
+            return list(dict.fromkeys(augmented))
     except Exception as e:
         logger.debug("Gemini query augmentation failed (%s). Using original query.", e)
 
     return augmented
 
 
-def topk_fusion(sims: np.ndarray, ids: np.ndarray, k: int = 100) -> tuple[list[int], list[float]]:
-    """Hợp nhất điểm tương đồng cao nhất cho từng khung hình qua toàn bộ các câu truy vấn biến thể."""
-    if sims is None or ids is None or len(sims) == 0:
-        return [], []
+# ─────────────────────────────────────────────────────────────────────────────
+# 1. JINA EMBEDDINGS ENCODER (1024d)
+# Checkpoint: jinaai/jina-embeddings-v5-omni-small (hoặc v3 fallback)
+# Hỗ trợ đa ngôn ngữ trực tiếp (kể cả Tiếng Việt)
+# ─────────────────────────────────────────────────────────────────────────────
+class JinaEncoder:
+    """Mô hình mã hóa văn bản Jina Embeddings v5/v3 (1024d) chuẩn xác."""
 
-    sims_arr = np.asarray(sims, dtype=np.float32)
-    ids_arr = np.asarray(ids, dtype=np.int64)
-
-    if sims_arr.ndim == 1:
-        sims_arr = sims_arr.reshape(1, -1)
-        ids_arr = ids_arr.reshape(1, -1)
-
-    N, row_k = np.shape(sims_arr)
-    target_k = min(k, row_k * N)
-
-    sims_padded = np.pad(sims_arr, ((0, 0), (0, 1)), constant_values=-1e9)
-
-    top_k_idx = []
-    top_k_sim = []
-    had_idx = set()
-    cols = np.zeros(shape=(N,), dtype=np.int32)
-
-    while len(had_idx) < target_k:
-        active_sims = sims_padded[np.arange(N), cols]
-        if np.all(active_sims <= -1e8):
-            break
-
-        row = int(np.argmax(active_sims))
-        cur_id = int(ids_arr[row, cols[row]])
-        cur_sim = float(sims_padded[row, cols[row]])
-
-        if cur_id not in had_idx:
-            had_idx.add(cur_id)
-            top_k_idx.append(cur_id)
-            top_k_sim.append(cur_sim)
-
-        if cols[row] < row_k:
-            cols[row] += 1
-        else:
-            cols[row] = row_k
-
-    return top_k_idx, top_k_sim
-
-
-class ClipEncoder:
-    """Mô hình mã hóa văn bản OpenCLIP (Checkpoint: PE-Core-bigG-14-448) trích xuất vector 1280 chiều."""
-
-    def __init__(self, model_name: str = 'hf-hub:timm/PE-Core-bigG-14-448', device: str = 'cpu'):
-        """Khởi tạo tokenizer và nạp checkpoint CLIP PE-Core-bigG-14-448 (1280d)."""
-        self.device = device
+    def __init__(self, model_name: str = "jinaai/jina-embeddings-v5-omni-small", device: Optional[str] = None):
+        self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
+        self.model_name = model_name
         self.model = None
         self.tokenizer = None
-        self.model_name = model_name
         self._load_model()
 
     def _load_model(self):
-        """Nạp checkpoint và tokenizer cho mô hình OpenCLIP."""
+        logger.info("⏳ Đang nạp checkpoint Jina Embeddings (%s) vào RAM...", self.model_name)
         try:
-            import open_clip
+            from transformers import AutoModel
             try:
-                self.model, _, _ = open_clip.create_model_and_transforms(self.model_name, device=self.device)
+                self.model = AutoModel.from_pretrained(
+                    self.model_name,
+                    trust_remote_code=True,
+                ).to(self.device)
                 self.model.eval()
-                self.tokenizer = open_clip.get_tokenizer(self.model_name)
-                logger.info("OpenCLIP checkpoint '%s' (1280d) loaded successfully into RAM.", self.model_name)
-            except Exception as hf_err:
-                logger.debug("Failed to load direct hf-hub model (%s), trying local tokenizer...", hf_err)
-                self.tokenizer = open_clip.get_tokenizer("ViT-bigG-14")
+                logger.info("✅ Jina model '%s' (1024d) đã nạp thành công vào RAM!", self.model_name)
+                return
+            except Exception as e5:
+                logger.warning("Không nạp được %s (%s). Thử fallback qua jina-embeddings-v3...", self.model_name, e5)
+
+            # Fallback to jina-embeddings-v3 nếu v5 có vấn đề
+            fallback_name = "jinaai/jina-embeddings-v3"
+            self.model = AutoModel.from_pretrained(
+                fallback_name,
+                trust_remote_code=True,
+            ).to(self.device)
+            self.model.eval()
+            logger.info("✅ Fallback Jina model '%s' (1024d) đã nạp thành công vào RAM!", fallback_name)
         except Exception as e:
-            logger.debug("OpenCLIP load skipped (%s). Using semantic projection 1280d.", e)
+            logger.error("❌ Lỗi khi nạp Jina Encoder: %s", e)
+            raise RuntimeError(f"Không thể khởi tạo JinaEncoder: {e}")
 
     def encode_text(self, queries: list[str]) -> np.ndarray:
-        """Chuyển đổi danh sách các câu văn bản thành ma trận vector đặc trưng 1280 chiều chuẩn hóa L2."""
+        """Mã hóa danh sách câu truy vấn thành vector đặc trưng 1024 chiều chuẩn hóa L2."""
+        if not queries:
+            return np.zeros((0, 1024), dtype=np.float32)
+
+        if self.model is None:
+            raise RuntimeError("JinaEncoder chưa được nạp mô hình!")
+
+        with torch.no_grad():
+            try:
+                emb = self.model.encode(queries, task="retrieval", prompt_name="query")
+                if isinstance(emb, torch.Tensor):
+                    vec_arr = emb.float().cpu().detach().numpy().astype(np.float32)
+                else:
+                    vec_arr = np.asarray(emb, dtype=np.float32)
+            except Exception:
+                emb = self.model.encode(queries, task="retrieval")
+                if isinstance(emb, torch.Tensor):
+                    vec_arr = emb.float().cpu().detach().numpy().astype(np.float32)
+                else:
+                    vec_arr = np.asarray(emb, dtype=np.float32)
+
+        # Chuẩn hóa L2
+        norms = np.linalg.norm(vec_arr, axis=1, keepdims=True)
+        norms[norms == 0] = 1.0
+        return vec_arr / norms
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 2. OPENCLIP PE-CORE ENCODER (1280d)
+# Checkpoint: hf-hub:timm/PE-Core-bigG-14-448
+# Cần dịch câu Tiếng Việt sang Tiếng Anh
+# ─────────────────────────────────────────────────────────────────────────────
+class ClipEncoder:
+    """Mô hình mã hóa văn bản OpenCLIP PE-Core-bigG-14-448 (1280d) chuẩn xác."""
+
+    def __init__(self, model_name: str = "hf-hub:timm/PE-Core-bigG-14-448", device: Optional[str] = None):
+        self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
+        self.model_name = model_name
+        self.model = None
+        self.tokenizer = None
+        self._load_model()
+
+    def _load_model(self):
+        logger.info("⏳ Đang nạp checkpoint OpenCLIP PE-Core (%s) vào RAM...", self.model_name)
+        try:
+            import open_clip
+            self.model, _, _ = open_clip.create_model_and_transforms(self.model_name, device=self.device)
+            self.model.eval()
+            self.tokenizer = open_clip.get_tokenizer(self.model_name)
+            logger.info("✅ OpenCLIP '%s' (1280d) đã nạp thành công vào RAM!", self.model_name)
+        except Exception as e:
+            logger.error("❌ Lỗi khi nạp OpenCLIP Encoder: %s", e)
+            raise RuntimeError(f"Không thể khởi tạo ClipEncoder: {e}")
+
+    def encode_text(self, queries: list[str]) -> np.ndarray:
+        """Dịch sang Tiếng Anh và mã hóa thành vector đặc trưng 1280 chiều chuẩn hóa L2."""
         if not queries:
             return np.zeros((0, 1280), dtype=np.float32)
 
-        try:
-            import torch
-            if self.model is not None and self.tokenizer is not None:
-                with torch.inference_mode():
-                    toks = self.tokenizer(queries).to(self.device)
-                    emb = self.model.encode_text(toks)
-                    vec_arr = emb.cpu().detach().numpy().astype(np.float32)
-                    norms = np.linalg.norm(vec_arr, axis=1, keepdims=True)
-                    norms[norms == 0] = 1.0
-                    return vec_arr / norms
-        except Exception as e:
-            logger.debug("CLIP encode error (%s). Using semantic projection.", e)
+        if self.model is None or self.tokenizer is None:
+            raise RuntimeError("ClipEncoder chưa được nạp mô hình!")
 
-        return _semantic_hash_projection(queries, dim=1280)
+        # Dịch câu truy vấn sang Tiếng Anh
+        en_queries = [translate_vi_to_en(q) for q in queries]
+
+        with torch.no_grad():
+            toks = self.tokenizer(en_queries).to(self.device)
+            emb = self.model.encode_text(toks)
+            vec_arr = emb.float().cpu().detach().numpy().astype(np.float32)
+            norms = np.linalg.norm(vec_arr, axis=1, keepdims=True)
+            norms[norms == 0] = 1.0
+            return vec_arr / norms
 
 
+# ─────────────────────────────────────────────────────────────────────────────
+# 3. BEiT-3 MULTIMODAL RETRIEVAL ENCODER (1024d)
+# Checkpoint: weights/beit3_large_itc_patch16_224.pth
+# Tokenizer: beit3.spm qua XLMRobertaTokenizer
+# ─────────────────────────────────────────────────────────────────────────────
 class BEiT3Encoder:
-    """Mô hình mã hóa văn bản BEiT-3 (Checkpoint: beit3_large_itc_patch16_224.pth) trích xuất vector 1024 chiều."""
+    """Mô hình mã hóa văn bản BEiT-3 (1024d) chuẩn xác."""
 
     def __init__(
         self,
         spm_path: str = "beit3.spm",
-        checkpoint_path: str = "beit3_large_itc_patch16_224.pth",
-        device: str = "cpu"
+        checkpoint_path: str = "weights/beit3_large_itc_patch16_224.pth",
+        device: Optional[str] = None
     ):
-        """Khởi tạo tokenizer và nạp checkpoint BEiT-3 (1024d)."""
-        self.device = device
-        self.tokenizer = None
-        self.model = None
+        self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
         self.spm_path = spm_path
         self.checkpoint_path = checkpoint_path
-        self._load_tokenizer()
-        self._load_checkpoint()
+        self.model = None
+        self.tokenizer = None
+        self._load_model()
 
-    def _load_tokenizer(self):
-        """Nạp SentencePiece tokenizer cho mô hình BEiT-3."""
+    def _load_model(self):
+        logger.info("⏳ Đang nạp checkpoint BEiT-3 (%s) vào RAM...", self.checkpoint_path)
         try:
             from transformers import XLMRobertaTokenizer
             if os.path.exists(self.spm_path):
                 self.tokenizer = XLMRobertaTokenizer(vocab_file=self.spm_path)
             else:
                 self.tokenizer = XLMRobertaTokenizer.from_pretrained("xlm-roberta-base")
-            logger.info("BEiT-3 Tokenizer loaded successfully.")
-        except Exception as e:
-            logger.debug("Could not load BEiT-3 tokenizer (%s).", e)
 
-    def _load_checkpoint(self):
-        """Nạp trọng số checkpoint BEiT-3 (.pth) từ đường dẫn cấu hình hoặc thư mục weights."""
-        try:
-            import torch
+            from torchscale.model.BEiT3 import BEiT3
+            from torchscale.architecture.config import EncoderConfig
+
+            config = EncoderConfig(
+                vocab_size=64010,
+                encoder_embed_dim=1024,
+                encoder_attention_heads=16,
+                encoder_ffn_embed_dim=4096,
+                encoder_layers=24,
+                multiway=True,
+                subln=True,
+                drop_path_rate=0.2,
+                encoder_normalize_before=True,
+                layernorm_embedding=False,
+                normalize_output=True,
+            )
+            self.model = BEiT3(config)
+
             candidate_paths = [
                 self.checkpoint_path,
-                os.path.join("weights", self.checkpoint_path),
-                os.path.join("data", self.checkpoint_path),
+                os.path.join("d:/DNH/aic2026-mvp", self.checkpoint_path),
+                os.path.basename(self.checkpoint_path),
             ]
-            for p in candidate_paths:
-                if os.path.exists(p):
-                    logger.info("Found BEiT-3 weights at: %s", p)
+            loaded = False
+            for cp in candidate_paths:
+                if os.path.exists(cp):
+                    chk = torch.load(cp, map_location="cpu")
+                    state_dict = chk["model"] if "model" in chk else chk
+                    self.model.load_state_dict(state_dict, strict=False)
+                    loaded = True
+                    logger.info("✅ Đã nạp trọng số BEiT-3 từ file: %s", cp)
                     break
+
+            if not loaded:
+                logger.warning("⚠️ Không tìm thấy file checkpoint BEiT-3 tại %s.", self.checkpoint_path)
+
+            self.model.to(self.device)
+            self.model.eval()
+            logger.info("✅ BEiT-3 model (1024d) đã nạp thành công vào RAM!")
         except Exception as e:
-            logger.debug("BEiT-3 checkpoint loading note: %s", e)
+            logger.error("❌ Lỗi khi nạp BEiT-3 Encoder: %s", e)
+            raise RuntimeError(f"Không thể khởi tạo BEiT3Encoder: {e}")
 
     def encode_text(self, queries: list[str]) -> np.ndarray:
-        """Chuyển đổi danh sách các câu văn bản thành ma trận vector đặc trưng 1024 chiều chuẩn hóa L2."""
+        """Dịch sang Tiếng Anh và mã hóa thành vector đặc trưng 1024 chiều chuẩn hóa L2."""
         if not queries:
             return np.zeros((0, 1024), dtype=np.float32)
 
-        try:
-            import torch
-            if self.model is not None and self.tokenizer is not None:
-                with torch.inference_mode():
-                    t = self.tokenizer(queries, padding=True, truncation=True, max_length=64, return_tensors='pt')
-                    tokenized = t['input_ids'].to(self.device)
-                    attn_mask = (1 - t['attention_mask']).bool().to(self.device)
-                    _, emb = self.model(image=None, text_description=tokenized, padding_mask=attn_mask, only_infer=True)
-                    vec_arr = emb.cpu().detach().numpy().astype(np.float32)
-                    norms = np.linalg.norm(vec_arr, axis=1, keepdims=True)
-                    norms[norms == 0] = 1.0
-                    return vec_arr / norms
-        except Exception as e:
-            logger.warning("BEiT-3 inference error (%s). Using semantic deterministic projection.", e)
+        if self.model is None or self.tokenizer is None:
+            raise RuntimeError("BEiT3Encoder chưa được nạp mô hình!")
 
-        return _semantic_hash_projection(queries, dim=1024)
+        en_queries = [translate_vi_to_en(q) for q in queries]
 
+        with torch.no_grad():
+            tokens = self.tokenizer(en_queries, padding=True, truncation=True, max_length=64, return_tensors="pt")
+            input_ids = tokens["input_ids"].to(self.device)
+            padding_mask = (tokens["attention_mask"] == 0).to(self.device)
 
-class JinaEncoder:
-    """Mô hình mã hóa văn bản Jina Embeddings (Checkpoint: jina-embeddings-v3 / v2) trích xuất vector 1024 chiều."""
-
-    def __init__(self, model_name: str = "jinaai/jina-embeddings-v3", device: str = "cpu"):
-        """Khởi tạo tokenizer và nạp checkpoint Jina."""
-        self.device = device
-        self.model = None
-        self.tokenizer = None
-        self.model_name = model_name
-        self._load_model()
-
-    def _load_model(self):
-        """Nạp tokenizer và mô hình Jina từ HuggingFace."""
-        try:
-            from transformers import AutoTokenizer, AutoModel
-            try:
-                self.tokenizer = AutoTokenizer.from_pretrained(self.model_name, trust_remote_code=True)
-                self.model = AutoModel.from_pretrained(self.model_name, trust_remote_code=True)
-                self.model.eval()
-                logger.info("Jina model '%s' (1024d) loaded successfully into RAM.", self.model_name)
-            except Exception as v3_err:
-                fallback = "jinaai/jina-embeddings-v2-base-en"
-                logger.debug("Could not load %s (%s). Trying fallback...", self.model_name, v3_err)
-                self.tokenizer = AutoTokenizer.from_pretrained(fallback, trust_remote_code=True)
-        except Exception as e:
-            logger.debug("Jina load skipped (%s). Using semantic projection 1024d.", e)
-
-    def encode_text(self, queries: list[str]) -> np.ndarray:
-        """Chuyển đổi danh sách các câu văn bản thành ma trận vector đặc trưng 1024 chiều chuẩn hóa L2."""
-        if not queries:
-            return np.zeros((0, 1024), dtype=np.float32)
-
-        try:
-            import torch
-            if self.model is not None and self.tokenizer is not None:
-                with torch.inference_mode():
-                    toks = self.tokenizer(queries, padding=True, truncation=True, max_length=128, return_tensors='pt').to(self.device)
-                    emb = self.model(**toks).last_hidden_state[:, 0, :]
-                    vec_arr = emb.cpu().detach().numpy().astype(np.float32)
-                    norms = np.linalg.norm(vec_arr, axis=1, keepdims=True)
-                    norms[norms == 0] = 1.0
-                    return vec_arr / norms
-        except Exception as e:
-            logger.debug("Jina encode error (%s). Using semantic projection.", e)
-
-        return _semantic_hash_projection(queries, dim=1024)
-
-
-def _semantic_hash_projection(queries: list[str], dim: int = 1024) -> np.ndarray:
-    """Chiếu deterministically câu truy vấn thành vector đặc trưng theo số chiều chỉ định."""
-    embeddings = np.zeros((len(queries), dim), dtype=np.float32)
-    for i, q in enumerate(queries):
-        words = q.lower().split()
-        v = np.zeros(dim, dtype=np.float32)
-        for w in words:
-            h = int(hashlib.md5(w.encode('utf-8')).hexdigest(), 16)
-            np.random.seed(h % (2**32))
-            word_v = np.random.randn(dim).astype(np.float32)
-            v += word_v
-        norm = np.linalg.norm(v)
-        if norm > 0:
-            v = v / norm
-        embeddings[i] = v
-    return embeddings
+            outputs = self.model(
+                textual_tokens=input_ids,
+                visual_tokens=None,
+                text_padding_position=padding_mask
+            )
+            # Trích xuất CLS token embedding ở vị trí index 0
+            cls_emb = outputs["encoder_out"][:, 0, :]
+            vec_arr = cls_emb.float().cpu().detach().numpy().astype(np.float32)
+            norms = np.linalg.norm(vec_arr, axis=1, keepdims=True)
+            norms[norms == 0] = 1.0
+            return vec_arr / norms
 
 
 Beit3Encoder = BEiT3Encoder

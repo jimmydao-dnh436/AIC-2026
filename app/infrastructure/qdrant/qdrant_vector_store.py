@@ -24,6 +24,24 @@ class QdrantVectorStore:
         self._memory_vectors: dict[int, np.ndarray] = {}
         self.connect()
 
+    def get_payload_by_indices(self, indices: list[int]) -> list[dict[str, Any]]:
+        """Lấy danh sách payload metadata của các keyframe trực tiếp từ Qdrant theo danh sách idx."""
+        if not self.client or not indices:
+            return []
+        try:
+            point_ids = [str(uuid.uuid5(uuid.NAMESPACE_DNS, f"frame_{idx}")) for idx in indices]
+            retrieved = self.client.retrieve(
+                collection_name=COLLECTION_NAME,
+                ids=point_ids,
+                with_payload=True,
+                with_vectors=False
+            )
+            mapping = {p.payload.get("idx"): p.payload for p in retrieved if p.payload}
+            return [mapping[idx] for idx in indices if idx in mapping]
+        except Exception as e:
+            logger.warning("Could not retrieve payloads from Qdrant: %s", e)
+            return []
+
     def connect(self):
         """Thiết lập kết nối tới Qdrant client và đảm bảo collection đã được tạo."""
         try:

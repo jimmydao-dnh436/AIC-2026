@@ -37,10 +37,11 @@ class HybridSearchService:
         augment: bool = False,
         video_id: Optional[str] = None,
         k: int = 100,
-        skip_llm: bool = False,
+        skip_llm: bool = True,
     ) -> list[dict[str, Any]]:
         """Thực hiện tìm kiếm lai (Hybrid Search) kết hợp giữa Vector Qdrant, MongoDB Fuzzy và Temporal Re-ranking."""
         topk_indices = []
+        score_dict: dict[int, float] = {}
 
         if temporal_fuzzy != -1:
             topk_fuzzy = self.mongo_repo.fuzzy_search(
@@ -71,10 +72,11 @@ class HybridSearchService:
                 topk_indices = topk_fuzzy
 
         else:
-            # Sử dụng Gemini LLM phân tích từ khóa chuyên sâu nếu người dùng không nhập tay bộ lọc
             search_ocr = text
             search_asr = asr_text
             target_query = query1
+
+            # Chỉ gọi LLM phân tích nếu người dùng bật augment=True hoặc không skip_llm
             if not skip_llm and not search_ocr and not search_asr and query1:
                 from app.application.services.qa_answering_service import parse_query_with_llm
                 llm_parsed = parse_query_with_llm(query1)
@@ -89,20 +91,24 @@ class HybridSearchService:
 
             topk_faiss = []
             if target_query:
-                topk_faiss = self._retrieve_temporal(
+                topk_faiss, score_dict = self._retrieve_temporal_with_scores(
                     query1=target_query, query2=query2, query3=query3,
                     k=k, model_name=model_name, augment=augment, video_id=video_id, language=language
                 )
 
-            topk_fuzzy = self.mongo_repo.fuzzy_search(
-                detection=detection,
-                objects=objects,
-                operator=operator,
-                text=search_ocr,
-                asr_text=search_asr,
-                video_id=video_id,
-                k=k,
-            )
+            # Tối ưu: Bỏ qua fuzzy_search nếu không có điều kiện lọc text/objects nào
+            has_filter = bool(search_ocr or search_asr or detection or objects)
+            topk_fuzzy = []
+            if has_filter:
+                topk_fuzzy = self.mongo_repo.fuzzy_search(
+                    detection=detection,
+                    objects=objects,
+                    operator=operator,
+                    text=search_ocr,
+                    asr_text=search_asr,
+                    video_id=video_id,
+                    k=k,
+                )
 
             if not topk_fuzzy:
                 topk_indices = topk_faiss
@@ -123,28 +129,19 @@ class HybridSearchService:
         if not topk_indices:
             return []
 
-        # Lấy payload trực tiếp từ Qdrant Local (chứa đầy đủ path, video_url, frame_stamp, objects)
+        # Lấy payload trực tiếp từ Qdrant Local (< 5ms)
         results = self.vector_service.qdrant_store.get_payload_by_indices(topk_indices[:k])
         if not results:
             results = self.mongo_repo.get_by_indices(topk_indices[:k])
 
-        # Đính kèm điểm tương đồng (similarity score) thực tế vào từng document
-        score_dict = {}
-        if query1:
-            try:
-                res1 = self.vector_service.search(query=query1, k=k, model_name=model_name, video_id=video_id, augment=augment, language=language)
-                score_dict = {idx: float(sc) for idx, sc in res1}
-            except Exception:
-                pass
-
+        # Đính kèm điểm tương đồng (similarity score) trực tiếp mà không cần tính lại vector
         for i, doc in enumerate(results):
             idx = doc.get("idx")
             if idx in score_dict:
-                # Chuẩn hóa cosine score về khoảng [0.0 - 1.0]
                 raw_s = score_dict[idx]
-                doc["score"] = max(0.0, min(1.0, (raw_s + 1.0) / 2.0 if raw_s < 0 else raw_s))
+                doc["score"] = round(float(max(0.0, min(1.0, (raw_s + 1.0) / 2.0 if raw_s < 0 else raw_s))), 4)
             else:
-                doc["score"] = max(0.1, 1.0 - (i * 0.015))
+                doc["score"] = round(float(max(0.1, 1.0 - (i * 0.015))), 4)
 
         return results
 
@@ -153,7 +150,7 @@ class HybridSearchService:
         res = self.vector_service.search(query=query, k=k, model_name=model_name, video_id=video_id, augment=augment, language=language)
         return [idx for idx, sc in res]
 
-    def _retrieve_temporal(
+    def _retrieve_temporal_with_scores(
         self,
         query1: str,
         query2: Optional[str],
@@ -163,17 +160,18 @@ class HybridSearchService:
         augment: bool,
         video_id: Optional[str],
         language: str,
-    ) -> list[int]:
-        """Truy xuất và tái sắp xếp theo cửa sổ thời gian trượt offset giữa các câu truy vấn tuần tự."""
+    ) -> tuple[list[int], dict[int, float]]:
+        """Truy xuất và tái sắp xếp theo cửa sổ thời gian trượt kèm theo từ điển điểm số."""
         res1 = self.vector_service.search(query=query1, k=k, model_name=model_name, video_id=video_id, augment=augment, language=language)
         if not res1:
-            return []
+            return [], {}
 
+        score_dict = {idx: sc for idx, sc in res1}
         topk_ids1 = [idx for idx, sc in res1]
         topk_sims1 = [sc for idx, sc in res1]
 
         if query2 is None:
-            return topk_ids1
+            return topk_ids1, score_dict
 
         res2 = self.vector_service.search(query=query2, k=k, model_name=model_name, video_id=video_id, augment=augment, language=language)
         topk_ids2 = [idx for idx, sc in res2]
@@ -207,7 +205,7 @@ class HybridSearchService:
             reranking.append(max_sim)
 
         zipped = sorted(zip(topk_ids1, reranking), key=lambda x: x[1], reverse=True)
-        return [idx for idx, sc in zipped]
+        return [idx for idx, sc in zipped], score_dict
 
 
 def _rrf_ranking_temporal(topk1: list[int], topk2: list[int], topk3: list[int], wd: int = 10) -> list[int]:

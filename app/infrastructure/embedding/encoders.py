@@ -7,12 +7,15 @@ import torch
 os.environ["KMP_DUPLICATE_LIB_OK"] = "TRUE"
 logger = logging.getLogger(__name__)
 
+from functools import lru_cache
+
 # Khởi tạo dịch tự động Google Translator
 _translator = None
 
 
+@lru_cache(maxsize=4096)
 def translate_vi_to_en(text: str) -> str:
-    """Tự động phát hiện và dịch câu truy vấn Tiếng Việt sang Tiếng Anh chuẩn xác cho mô hình Text-Image."""
+    """Tự động phát hiện và dịch câu truy vấn Tiếng Việt sang Tiếng Anh chuẩn xác cho mô hình Text-Image (có LRU Cache)."""
     global _translator
     if not text or not text.strip():
         return text

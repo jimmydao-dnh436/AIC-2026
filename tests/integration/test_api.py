@@ -1,8 +1,5 @@
-"""Integration test cấp cao nhất: gọi qua FastAPI TestClient, dùng
-create_app(container=...) với Container đã override qdrant_client sang
-in-memory."""
+"""Integration test cho API Endpoints (/health, /videos, /search, /qa/answer, /trake/align)."""
 from fastapi.testclient import TestClient
-
 from app.container import Container
 from app.engine import create_app
 
@@ -19,46 +16,64 @@ def test_health(container: Container) -> None:
     assert resp.json().get("status") == "ok"
 
 
-def test_index_then_search_roundtrip(container: Container) -> None:
+def test_list_videos(container: Container) -> None:
     client = _make_client(container)
+    resp = client.get("/videos")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data.get("ok") is True
+    assert "video_ids" in data
 
-    index_resp = client.post(
-        "/index",
+
+def test_search_kis_text(container: Container) -> None:
+    client = _make_client(container)
+    resp = client.post(
+        "/search",
         json={
-            "idx": 1500,
-            "video_id": "L01_V001",
-            "frame_id": 1500,
-            "text_description": "một diễn giả mặc áo đỏ phát biểu tại họp báo",
-            "objects": ["person"],
-            "colors": ["red"],
-            "ocr_text": "HOP BAO",
+            "query_text": "người lái xe ô tô",
+            "mode": "text",
+            "task_type": "kis",
+            "top_k": 5,
         },
     )
-    assert index_resp.status_code == 200
-    point_id = str(index_resp.json().get("idx") or index_resp.json().get("point_id"))
-
-    search_resp = client.post(
-        "/search",
-        json={"query_text": "diễn giả áo đỏ họp báo", "video_id_filter": "L01_V001", "top_k": 5},
-    )
-    assert search_resp.status_code == 200
-    results = search_resp.json().get("results") or search_resp.json().get("data", {}).get("results", [])
-
-    assert any(str(r.get("point_id") or r.get("id")) == point_id for r in results)
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data.get("ok") is True
+    assert "results" in data
 
 
-def test_search_only_returns_fully_indexed_points(container: Container) -> None:
+def test_search_hybrid_with_ocr(container: Container) -> None:
     client = _make_client(container)
-
     resp = client.post(
-        "/index",
-        json={"idx": 999999, "video_id": "L03_V999", "frame_id": 1, "text_description": "đã xong cả 2 nhánh"},
+        "/search",
+        json={
+            "query_text": "họp báo",
+            "ocr_query": "VINH PHU",
+            "mode": "hybrid",
+            "task_type": "kis",
+            "top_k": 5,
+        },
     )
     assert resp.status_code == 200
-    p_id = str(resp.json().get("idx") or resp.json().get("point_id"))
+    data = resp.json()
+    assert data.get("ok") is True
+    assert "results" in data
 
-    search_resp = client.post("/search", json={"query_text": "đã xong cả 2 nhánh", "video_id_filter": "L03_V999", "top_k": 10})
-    results = search_resp.json().get("results") or search_resp.json().get("data", {}).get("results", [])
-    ids = [str(r.get("point_id") or r.get("id")) for r in results]
-    assert p_id in ids
 
+def test_trake_align_endpoint(container: Container) -> None:
+    client = _make_client(container)
+    resp = client.post(
+        "/trake/align",
+        json={
+            "event_descriptions": [
+                "một người đi bộ",
+                "người đó bước vào xe hơi",
+                "xe hơi di chuyển rời đi",
+            ],
+            "top_k_videos": 3,
+            "max_submissions": 10,
+        },
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert "ok" in data

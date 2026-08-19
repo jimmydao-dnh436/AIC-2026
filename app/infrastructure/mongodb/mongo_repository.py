@@ -155,20 +155,27 @@ class MongoMetadataRepository:
 
         if self.collection is not None:
             asr_frame_indices = []
-            if asr_text and self.db is not None and "asr" in self.db.list_collection_names():
+            if asr_text and self.db is not None:
                 try:
                     asr_cursor = self.db["asr"].find(
                         {"text": {"$regex": re.escape(asr_text), "$options": "i"}},
                         {"_id": 0, "video_id": 1, "frame_start": 1, "frame_end": 1}
-                    ).limit(20)
+                    ).limit(5)
+                    or_conditions = []
                     for asr_doc in asr_cursor:
                         v_id = asr_doc.get("video_id")
                         f_start = asr_doc.get("frame_start", 0)
                         f_end = asr_doc.get("frame_end", 0)
+                        if v_id:
+                            or_conditions.append({
+                                "video_id": v_id,
+                                "frame_id": {"$gte": f_start, "$lte": f_end}
+                            })
+                    if or_conditions:
                         f_cursor = self.collection.find(
-                            {"video_id": v_id, "frame_id": {"$gte": f_start, "$lte": f_end}},
+                            {"$or": or_conditions},
                             {"_id": 0, "idx": 1}
-                        ).limit(10)
+                        ).limit(20)
                         for f_doc in f_cursor:
                             if "idx" in f_doc and f_doc["idx"] not in asr_frame_indices:
                                 asr_frame_indices.append(f_doc["idx"])

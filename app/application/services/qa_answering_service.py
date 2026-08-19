@@ -59,30 +59,138 @@ def call_gemini_api(prompt: str, api_key: str) -> Optional[str]:
     return None
 
 
-def extract_named_entities_from_query(raw_text: str) -> list[str]:
-    """Trích xuất tự động các từ viết hoa, tên riêng, địa danh (FANA, Khánh Hòa, Sơn Dũng, Herbalife, v.v.)."""
-    if not raw_text:
+def parse_query_with_llm(raw_text: str) -> dict[str, Any]:
+    """Sử dụng 100% LLM để phân tích ngữ nghĩa sâu, tách mô tả hình ảnh và thực thể đặc thù (hoàn toàn không hardcode)."""
+    if not raw_text or not raw_text.strip():
+        return {
+            "visual_description_en": "",
+            "visual_description_vi": "",
+            "ocr_keywords": [],
+            "asr_keywords": [],
+            "is_visual_dominant": True,
+        }
+
+    from dotenv import load_dotenv
+    load_dotenv()
+
+    clean_text = raw_text.strip()
+    api_key = os.getenv("GEMINI_API_KEY", "").strip()
+
+    if not api_key:
+        logger.warning("GEMINI_API_KEY chưa được cấu hình trong .env!")
+        return {
+            "visual_description_en": clean_text,
+            "visual_description_vi": clean_text,
+            "ocr_keywords": [],
+            "asr_keywords": [],
+            "is_visual_dominant": True,
+        }
+
+    prompt = f"""Bạn là hệ thống AI phân tích truy vấn video đa phương thức cho cuộc thi AI Challenge.
+Hãy phân tích câu hỏi/yêu cầu sau của người dùng: "{clean_text}"
+
+Nhiệm vụ:
+1. "visual_description_vi": Mô tả hình ảnh trực quan khách quan (bối cảnh, con người, trang phục, màu sắc, đồ vật, hành động), loại bỏ các từ để hỏi hoặc yêu cầu trả lời.
+2. "visual_description_en": Dịch mô tả hình ảnh trực quan trên sang tiếng Anh súc tích cho mô hình Text-to-Image.
+3. "ocr_keywords": Danh sách các từ khóa có khả năng xuất hiện dưới dạng chữ trên video (tiêu đề, biển hiệu, phụ đề, chữ hiển thị).
+4. "asr_keywords": Danh sách các từ khóa có khả năng được nhắc đến trong lời thoại video.
+
+Trả về ĐÚNG 1 JSON object hợp lệ:
+{{
+  "visual_description_en": "mô tả hình ảnh trực quan tiếng Anh",
+  "visual_description_vi": "mô tả hình ảnh trực quan tiếng Việt",
+  "ocr_keywords": ["từ khóa 1", "từ khóa 2"],
+  "asr_keywords": ["từ khóa 1", "từ khóa 2"]
+}}"""
+
+    raw_resp = call_gemini_api(prompt, api_key)
+    if raw_resp:
+        m = re.search(r'\{.*\}', raw_resp, re.DOTALL)
+        if m:
+            try:
+                data = json.loads(m.group())
+                logger.info("Gemini LLM Adaptive Query Decomposition: %s", data)
+                return data
+            except Exception as je:
+                logger.warning("JSON parse error: %s", je)
+
+    return {
+        "visual_description_en": clean_text,
+        "visual_description_vi": clean_text,
+        "ocr_keywords": [],
+        "asr_keywords": [],
+        "is_visual_dominant": True,
+    }
+
+
+def reciprocal_rank_fusion(
+    vector_results: list[dict[str, Any]],
+    ocr_results: list[dict[str, Any]],
+    asr_results: list[dict[str, Any]],
+    top_k: int = 50,
+    k_const: int = 60,
+) -> list[dict[str, Any]]:
+    """
+    Thuật toán Reciprocal Rank Fusion (RRF) chuẩn quốc tế:
+    Hợp nhất điểm xếp hạng chéo giữa Visual Vector (Hình ảnh) + OCR (Chữ viết) + ASR (Lời thoại).
+    Hoàn toàn dựa trên toán học xác suất xếp hạng, không hardcode bất kỳ quy tắc nào.
+    """
+    scores: dict[int, float] = {}
+    doc_map: dict[int, dict[str, Any]] = {}
+
+    w_vec = 1.2
+    w_ocr = 1.0
+    w_asr = 0.8
+
+    # 1. Điểm từ luồng Visual Vector Search
+    for rank, doc in enumerate(vector_results, start=1):
+        idx = doc.get("idx")
+        if idx is not None:
+            idx = int(idx)
+            scores[idx] = scores.get(idx, 0.0) + (w_vec / (k_const + rank))
+            if idx not in doc_map:
+                doc_map[idx] = doc
+
+    # 2. Điểm từ luồng OCR Text Search
+    for rank, doc in enumerate(ocr_results, start=1):
+        idx = doc.get("idx")
+        if idx is not None:
+            idx = int(idx)
+            scores[idx] = scores.get(idx, 0.0) + (w_ocr / (k_const + rank))
+            if idx not in doc_map:
+                doc_map[idx] = doc
+            else:
+                if not doc_map[idx].get("ocr_text") and doc.get("ocr_text"):
+                    doc_map[idx]["ocr_text"] = doc.get("ocr_text")
+
+    # 3. Điểm từ luồng ASR Audio Search
+    for rank, doc in enumerate(asr_results, start=1):
+        idx = doc.get("idx")
+        if idx is not None:
+            idx = int(idx)
+            scores[idx] = scores.get(idx, 0.0) + (w_asr / (k_const + rank))
+            if idx not in doc_map:
+                doc_map[idx] = doc
+            else:
+                if not doc_map[idx].get("asr_text") and doc.get("asr_text"):
+                    doc_map[idx]["asr_text"] = doc.get("asr_text")
+
+    if not scores:
         return []
 
-    entities = []
-    words = raw_text.strip().split()
-    stop_words = {"đoạn", "video", "trong", "có", "thể", "thấy", "hãy", "cho", "biết", "của", "một", "tại", "ở", "về"}
+    # 4. Sắp xếp theo điểm RRF giảm dần
+    sorted_items = sorted(scores.items(), key=lambda x: x[1], reverse=True)[:top_k]
+    max_score = sorted_items[0][1] if sorted_items else 1.0
 
-    for i, w in enumerate(words):
-        clean_w = re.sub(r'[^\w\s]', '', w)
-        if not clean_w:
-            continue
-        if clean_w.isupper() and len(clean_w) >= 2:
-            entities.append(clean_w)
-        elif clean_w.istitle() and clean_w.lower() not in stop_words:
-            # Nếu 2 từ viết hoa đi liền nhau (ví dụ: Khánh Hòa, Sơn Dũng)
-            if i + 1 < len(words):
-                next_w = re.sub(r'[^\w\s]', '', words[i + 1])
-                if next_w.istitle() and next_w.lower() not in stop_words:
-                    entities.append(f"{clean_w} {next_w}")
-            entities.append(clean_w)
+    ranked_docs = []
+    for idx, raw_score in sorted_items:
+        d = doc_map[idx]
+        # Chuẩn hóa điểm số hiển thị về khoảng [0.55, 0.99]
+        norm_score = 0.55 + 0.44 * (raw_score / max_score)
+        d["score"] = round(float(norm_score), 4)
+        ranked_docs.append(d)
 
-    return list(dict.fromkeys(entities))
+    return ranked_docs
 
 
 def extract_smart_heuristic_answer(question: str, context_items: list[dict]) -> tuple[str, int]:
@@ -113,63 +221,8 @@ def extract_smart_heuristic_answer(question: str, context_items: list[dict]) -> 
     return fallback_text, 0
 
 
-def parse_query_with_llm(raw_text: str) -> dict[str, Any]:
-    """Sử dụng 100% Gemini LLM để phân tích ngữ nghĩa sâu của câu truy vấn thành các luồng tìm kiếm đa phương thức."""
-    if not raw_text or not raw_text.strip():
-        return {
-            "visual_description_en": "",
-            "visual_description_vi": "",
-            "ocr_keywords": [],
-            "asr_keywords": [],
-        }
-
-    from dotenv import load_dotenv
-    load_dotenv()
-
-    clean_text = raw_text.strip()
-    api_key = os.getenv("GEMINI_API_KEY", "").strip()
-
-    if not api_key:
-        logger.warning("GEMINI_API_KEY chưa được cấu hình trong .env!")
-        return {
-            "visual_description_en": clean_text,
-            "visual_description_vi": clean_text,
-            "ocr_keywords": [clean_text],
-            "asr_keywords": [clean_text],
-        }
-
-    prompt = f"""Bạn là hệ thống AI phân tích truy vấn video đa phương thức (Multimodal Video Retrieval) cho cuộc thi AI Challenge.
-Phân tích yêu cầu hoặc câu hỏi sau của người dùng: "{clean_text}"
-
-Hãy trích xuất và trả về đúng 1 JSON object hợp lệ (không kèm bất kỳ văn bản giải thích nào khác):
-{{
-  "visual_description_en": "Mô tả hình ảnh trực quan khách quan bằng tiếng Anh cho mô hình Text-to-Image (ví dụ: 'a classroom with teacher explaining lessons on the blackboard')",
-  "visual_description_vi": "Mô tả hình ảnh trực quan bằng tiếng Việt loại bỏ các từ để hỏi (ví dụ: 'lớp học bài giảng giáo viên trên bảng')",
-  "ocr_keywords": ["danh sách 2-4 từ/cụm từ ngắn gọn tiếng Việt có khả năng xuất hiện dưới dạng chữ tiêu đề trên video"],
-  "asr_keywords": ["danh sách 2-4 từ/cụm từ ngắn gọn tiếng Việt có khả năng được nói trong lời thoại video"]
-}}"""
-
-    raw_resp = call_gemini_api(prompt, api_key)
-    if raw_resp:
-        m = re.search(r'\{.*\}', raw_resp, re.DOTALL)
-        if m:
-            try:
-                data = json.loads(m.group())
-                logger.info("Gemini LLM Query Decomposition: %s", data)
-                return data
-            except Exception as je:
-                logger.warning("JSON parse error: %s", je)
-
-    return {
-        "visual_description_en": clean_text,
-        "visual_description_vi": clean_text,
-        "ocr_keywords": [clean_text],
-        "asr_keywords": [clean_text],
-    }
-
-
 class QAAnsweringService:
-    """Động cơ Video QA Thích ứng Thông minh (Dynamic Adaptive QA Routing) kết hợp Kiến trúc Gemini 3 Tầng Bảo Vệ."""
+    """Động cơ Video QA Thích ứng Thông minh (Dynamic Adaptive QA Routing) kết hợp Thuật toán Reciprocal Rank Fusion (RRF)."""
 
     def __init__(
         self,
@@ -191,7 +244,7 @@ class QAAnsweringService:
         video_id_filter: Optional[str] = None,
         top_k: int = 50,
     ) -> dict[str, Any]:
-        """Quy trình Dynamic Adaptive QA: Phân loại câu hỏi -> Tìm kiếm đa luồng thích ứng -> LLM suy luận đáp án chính xác."""
+        """Quy trình Video QA: Phân tích LLM tự nhiên -> Đa truy xuất song song -> Hợp nhất toán học RRF -> Suy luận đáp án."""
         if not question or not question.strip():
             return {
                 "ok": False,
@@ -209,38 +262,29 @@ class QAAnsweringService:
         clean_q = question.strip()
         api_key = os.getenv("GEMINI_API_KEY", "").strip()
 
-        # 1. Trích xuất thực thể & Phân tích ngữ nghĩa câu hỏi
+        # 1. Phân tích ngữ nghĩa tự nhiên bằng LLM (không hardcode từ khóa)
         parsed = parse_query_with_llm(clean_q)
         visual_vi = parsed.get("visual_description_vi") or clean_q
-        llm_ocr_kws = parsed.get("ocr_keywords") or []
-        llm_asr_kws = parsed.get("asr_keywords") or []
+        ocr_kws = parsed.get("ocr_keywords") or []
+        asr_kws = parsed.get("asr_keywords") or []
 
-        # Tự động gộp các thực thể viết hoa/tên riêng từ câu hỏi (FANA, Khánh Hòa, v.v.)
-        detected_entities = extract_named_entities_from_query(clean_q)
-        all_ocr_kws = list(dict.fromkeys(detected_entities + llm_ocr_kws))
-        all_asr_kws = list(dict.fromkeys(detected_entities + llm_asr_kws))
-
-        has_text_entities = len(all_ocr_kws) > 0 or len(all_asr_kws) > 0
-
-        # 2. Dynamic Adaptive Routing:
-        # Nếu câu hỏi thuần hình ảnh (không có thực thể): chỉ chạy Vector Search siêu tốc
-        # Nếu câu hỏi có thực thể: chạy song song Vector + OCR + ASR
+        # 2. Truy xuất đa luồng thích ứng
         candidate_docs = []
 
-        if has_text_entities:
+        if ocr_kws or asr_kws:
             def _fetch_asr():
                 res = []
-                for kw in all_asr_kws:
+                for kw in asr_kws:
                     if kw and len(kw.strip()) >= 2:
-                        docs = self.asr_service.search(asr_query=kw.strip(), video_id=video_id_filter, k=15)
+                        docs = self.asr_service.search(asr_query=kw.strip(), video_id=video_id_filter, k=25)
                         res.extend(docs)
                 return res
 
             def _fetch_ocr():
                 res = []
-                for kw in all_ocr_kws:
+                for kw in ocr_kws:
                     if kw and len(kw.strip()) >= 2:
-                        docs = self.ocr_service.search(ocr_query=kw.strip(), video_id=video_id_filter, k=15)
+                        docs = self.ocr_service.search(ocr_query=kw.strip(), video_id=video_id_filter, k=25)
                         res.extend(docs)
                 return res
 
@@ -256,21 +300,19 @@ class QAAnsweringService:
                 ocr_results = fut_ocr.result()
                 vector_results = fut_vec.result()
 
-            candidate_docs = ocr_results + asr_results + vector_results
+            # Hợp nhất đa luồng công bằng qua thuật toán Reciprocal Rank Fusion (RRF)
+            candidate_docs = reciprocal_rank_fusion(
+                vector_results=vector_results,
+                ocr_results=ocr_results,
+                asr_results=asr_results,
+                top_k=top_k,
+                k_const=60
+            )
         else:
-            # Thuần Visual QA
+            # Câu hỏi thuần thị giác (Visual-only QA)
             candidate_docs = self.hybrid_service.search(query1=visual_vi, video_id=video_id_filter, k=top_k, skip_llm=True)
 
-        # 3. Hợp nhất và lọc trùng lặp
-        seen_idx = set()
-        unique_candidates = []
-        for doc in candidate_docs:
-            idx = doc.get("idx")
-            if idx is not None and idx not in seen_idx:
-                seen_idx.add(idx)
-                unique_candidates.append(doc)
-
-        if not unique_candidates:
+        if not candidate_docs:
             return {
                 "ok": False,
                 "error": "Không tìm thấy thông tin phù hợp trong dữ liệu video",
@@ -282,18 +324,18 @@ class QAAnsweringService:
                 "results": [],
             }
 
-        # 4. Bổ sung siêu dữ liệu chi tiết
-        all_indices = [int(doc.get("idx")) for doc in unique_candidates if doc.get("idx") is not None]
+        # 3. Bổ sung siêu dữ liệu chi tiết
+        all_indices = [int(doc.get("idx")) for doc in candidate_docs if doc.get("idx") is not None]
         payloads = self.qdrant_store.get_payload_by_indices(all_indices)
         payload_map = {int(p.get("idx")): p for p in payloads if p and p.get("idx") is not None}
-        for d in unique_candidates:
+        for d in candidate_docs:
             idx = d.get("idx")
             if idx is not None and int(idx) in payload_map:
                 d.update(payload_map[int(idx)])
 
-        # 5. Gom ngữ cảnh thực tế của các ứng viên hàng đầu
+        # 4. Gom ngữ cảnh thực tế của các ứng viên hàng đầu
         context_items = []
-        for i, d in enumerate(unique_candidates[:20], 1):
+        for i, d in enumerate(candidate_docs[:15], 1):
             v_id = d.get("video_id") or d.get("L", "")
             f_id = d.get("frame_id", 0)
             stamp = d.get("frame_stamp") or 0.0
@@ -308,7 +350,7 @@ class QAAnsweringService:
                 "text": f"Video: {v_id}, Frame: {f_id}, Thời gian: {stamp:.1f}s, Chữ OCR: '{ocr_t}', Lời thoại ASR: '{asr_t}'"
             })
 
-        # 6. Gemini LLM đọc ngữ cảnh và suy luận đáp án chính xác
+        # 5. Gemini LLM đọc ngữ cảnh và suy luận đáp án chính xác
         best_answer, best_evidence_idx = self._infer_answer_with_llm(clean_q, context_items, api_key)
 
         evidence_item = context_items[best_evidence_idx] if best_evidence_idx < len(context_items) else context_items[0]
@@ -335,7 +377,7 @@ class QAAnsweringService:
         }
 
         # Gắn answer vào tất cả các candidate frames để UI và clipboard hiển thị đồng bộ
-        for cand in unique_candidates:
+        for cand in candidate_docs:
             cand["answer"] = best_answer
             cand["submission_code"] = f'{cand.get("video_id", "")}, {cand.get("frame_id", 0)}, "{best_answer}"'
 
@@ -345,7 +387,7 @@ class QAAnsweringService:
             "answer": best_answer,
             "evidence_frame": evidence_data,
             "submission_code": submit_code,
-            "candidate_frames": unique_candidates[:top_k],
+            "candidate_frames": candidate_docs[:top_k],
         }
 
     def _infer_answer_with_llm(self, question: str, context_items: list[dict], api_key: str) -> tuple[str, int]:

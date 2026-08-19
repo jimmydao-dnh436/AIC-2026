@@ -50,7 +50,13 @@ def augment_query(query: str, num: int = 5, api_key: Optional[str] = None) -> li
             f"cho mục đích tìm kiếm khung hình video trong cuộc thi AI Challenge, "
             f"trả về dạng một chuỗi các câu cách nhau bởi dấu #, no yapping"
         )
-        for model_name in ["gemini-3.6-flash", "gemini-2.5-flash", "gemini-1.5-flash", "gemini-2.0-flash"]:
+        gemini_model_cfg = os.getenv("GEMINI_MODEL", "gemini-3.7-flash").strip()
+        models_to_try = [gemini_model_cfg] if gemini_model_cfg else []
+        for m in ["gemini-3.7-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.5-flash", "gemini-3.6-flash"]:
+            if m not in models_to_try:
+                models_to_try.append(m)
+
+        for model_name in models_to_try:
             try:
                 resp = client.models.generate_content(
                     model=model_name,

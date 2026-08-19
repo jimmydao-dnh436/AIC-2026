@@ -139,20 +139,21 @@ class QdrantVectorStore:
             target_vector_name = "clip"
         elif len(query_list) == 1024:
             if target_vector_name not in ["beit3", "jina"]:
-                target_vector_name = "beit3"
+                target_vector_name = "jina"
         elif len(query_list) == 768:
             target_vector_name = "jina"
 
         if self.client:
             try:
                 query_filter = None
-                if video_id:
+                if video_id and str(video_id).strip():
                     query_filter = Filter(
                         must=[
-                            FieldCondition(key="video_id", match=MatchValue(value=video_id))
+                            FieldCondition(key="video_id", match=MatchValue(value=str(video_id).strip()))
                         ]
                     )
 
+                results = []
                 try:
                     if hasattr(self.client, "query_points"):
                         res_obj = self.client.query_points(
@@ -170,22 +171,18 @@ class QdrantVectorStore:
                             query_filter=query_filter,
                             limit=k,
                         )
-                except Exception:
-                    if hasattr(self.client, "query_points"):
-                        res_obj = self.client.query_points(
-                            collection_name=COLLECTION_NAME,
-                            query=query_list,
-                            query_filter=query_filter,
-                            limit=k,
-                        )
-                        results = res_obj.points
-                    else:
+                except Exception as inner_err:
+                    logger.warning("query_points using='%s' failed (%s), trying search() with named vector...", target_vector_name, inner_err)
+                    try:
                         results = self.client.search(
                             collection_name=COLLECTION_NAME,
-                            query_vector=query_list,
+                            query_vector=(target_vector_name, query_list),
                             query_filter=query_filter,
                             limit=k,
                         )
+                    except Exception as e2:
+                        logger.error("Qdrant search with named vector '%s' failed: %s", target_vector_name, e2)
+                        return []
 
                 res_tuples = []
                 for res in results:

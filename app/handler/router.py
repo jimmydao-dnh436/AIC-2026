@@ -1,3 +1,4 @@
+import logging
 from typing import Any, Optional
 from fastapi import APIRouter, Depends, Request
 from dependency_injector.wiring import Provide, inject
@@ -15,6 +16,7 @@ from app.application.services.trake_alignment_service import TRAKEAlignmentServi
 from app.infrastructure.mongodb.mongo_repository import MongoMetadataRepository
 from app.infrastructure.qdrant.qdrant_vector_store import QdrantVectorStore
 
+logger = logging.getLogger(__name__)
 router = APIRouter()
 
 

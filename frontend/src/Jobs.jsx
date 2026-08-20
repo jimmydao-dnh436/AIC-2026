@@ -94,6 +94,7 @@ export default function Jobs() {
   const [trakeResults,   setTrakeResults]   = useState([])
   const [trakeLoading,   setTrakeLoading]   = useState(false)
   const [showPortfolio,  setShowPortfolio]  = useState(false)
+  const [trakeParsed,    setTrakeParsed]    = useState(null)  // { overall, events[] }
 
   // ── Global App State ───────────────────────────────────────────────────────
   const [videoIds,      setVideoIds]      = useState([])
@@ -188,22 +189,62 @@ export default function Jobs() {
     }
   }, [qaQuery, qaVideoFilter, topK])
 
+  // ── Parse TRAKE Query — nhận diện format BTC: overall + E1/E2/E3/E4 ────────
+  const parseTrakeQuery = useCallback((rawText) => {
+    if (!rawText || !rawText.trim()) return { overall: '', events: [] }
+
+    const lines = rawText.split('\n').map(l => l.trim()).filter(Boolean)
+
+    // Pattern nhận diện prefix event: E1:, E2:, 1., 1), - sự kiện 1, * event 1
+    const EVENT_RE = /^(?:E\d+[:\.\)]\s*|\d+[:\.\)]\s*|-\s*(?:su kien|event)\s*\d+[:\.\)]?\s*|\*\s*)/i
+
+    // Tách dòng là event descriptions
+    const eventLines = []
+    const overallLines = []
+    let seenEvent = false
+
+    for (const line of lines) {
+      if (EVENT_RE.test(line)) {
+        seenEvent = true
+        // Lấy nội dung sau prefix (bỏ "E1:", "1.", ...)
+        const content = line.replace(EVENT_RE, '').trim()
+        if (content) eventLines.push(content)
+      } else if (!seenEvent) {
+        // Trước khi gặp E1 → là overall description
+        // Bỏ đoạn hướng dẫn như "tìm các sự kiện sau:", "các sự kiện:"
+        if (!/^(tim|find|tìm|các|cac)\s*(cac|các)?\s*(su kien|sự kiện|event)/i.test(line)) {
+          overallLines.push(line)
+        }
+      }
+    }
+
+    // Nếu không có event nào theo pattern → fallback: split theo #/;/dòng
+    if (eventLines.length === 0) {
+      const fallback = rawText.split(/[#;]+|\n/).map(s => s.trim()).filter(Boolean)
+      return { overall: '', events: fallback }
+    }
+
+    return {
+      overall: overallLines.join(' ').trim(),
+      events: eventLines,
+    }
+  }, [])
+
   // ── Do Search for TRAKE ────────────────────────────────────────────────────
   const doTrakeSearch = useCallback(async () => {
-    const events = trakeQuery
-      .split(/[#;\n]+/)
-      .map(s => s.trim())
-      .filter(Boolean)
+    const parsed = parseTrakeQuery(trakeQuery)
+    setTrakeParsed(parsed)
 
-    if (events.length === 0) {
-      message.warning('Vui long nhap cac su kien (moi su kien 1 dong bang phim Enter hoac ngan cach boi dau #)!')
+    if (parsed.events.length === 0) {
+      message.warning('Vui long nhap cac su kien! Dung format: E1: mo ta su kien 1, E2: mo ta su kien 2...')
       return
     }
 
     setTrakeLoading(true)
     try {
       const resp = await alignTRAKE({
-        event_descriptions: events,
+        event_descriptions: parsed.events,
+        overall_description: parsed.overall || undefined,
         top_k_videos: 8,
         max_submissions: 100,
       })
@@ -216,14 +257,14 @@ export default function Jobs() {
         const aligned = trakeData.stage2_alignment?.aligned_events || []
         const norm = aligned.map(normalizeResult).filter(Boolean)
         setTrakeResults(norm)
-        message.success('Da can chinh thanh cong chuoi su kien TRAKE!')
+        message.success(`Da can chinh thanh cong ${parsed.events.length} su kien TRAKE!`)
       }
     } catch (err) {
       message.error(err.response?.data?.detail || err.message || 'Loi khi goi API TRAKE')
     } finally {
       setTrakeLoading(false)
     }
-  }, [trakeQuery])
+  }, [trakeQuery, parseTrakeQuery])
 
   // ── Copy to Clipboard with Strict Official BTC Formats ─────────────────────
   const copyClipboardByTask = (item) => {
@@ -552,7 +593,7 @@ export default function Jobs() {
                     style={{
                       flex: 1,
                       minHeight: '72px',
-                      padding: '10px 14px',
+                       padding: '10px 14px',
                       fontSize: '14.5px',
                       borderRadius: '8px',
                       border: '1.5px solid #1677ff',
@@ -560,9 +601,17 @@ export default function Jobs() {
                       lineHeight: '1.5',
                       fontFamily: 'inherit'
                     }}
-                    placeholder={'Nhap chuoi su kien tuan tu (moi su kien 1 dong bang phim Enter, hoac ngan cach boi dau #)...'}
+                    placeholder={
+                      'Paste câu query TRAKE từ BTC vào đây (hỗ trợ format:\n' +
+                      '"Đoạn video... tìm các sự kiện sau:\nE1: Khoảnh khắc...\nE2: Khoảnh khắc..."\n\n' +
+                      'Hoặc nhập mỗi sự kiện 1 dòng / cách nhau bằng dấu #\n' +
+                      'Ctrl+Enter để tìm kiếm'
+                    }
                     value={trakeQuery}
-                    onChange={e => setTrakeQuery(e.target.value)}
+                    onChange={e => {
+                      setTrakeQuery(e.target.value)
+                      // Live parse preview (không set trakeParsed để tránh re-render nặng)
+                    }}
                     onKeyDown={e => {
                       if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
                         e.preventDefault()
@@ -582,12 +631,48 @@ export default function Jobs() {
                   <button
                     className={styles.btnSecondary}
                     style={{ height: '72px', padding: '0 18px' }}
-                    onClick={() => { setTrakeQuery(''); setTrakeResult(null); setTrakeResults([]); }}
+                    onClick={() => { setTrakeQuery(''); setTrakeResult(null); setTrakeResults([]); setTrakeParsed(null); }}
                   >
                     Reset
                   </button>
                 </div>
               </div>
+
+              {/* ── Parse Preview Panel (hiển thị sau khi Search) ── */}
+              {trakeParsed && trakeParsed.events.length > 0 && (
+                <div style={{
+                  marginTop: '10px',
+                  background: '#f6ffed',
+                  border: '1.5px solid #b7eb8f',
+                  borderRadius: '8px',
+                  padding: '12px 16px',
+                  fontSize: '13px'
+                }}>
+                  <div style={{ fontWeight: 'bold', color: '#389e0d', marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <span>✓ Da phan tich thanh cong: {trakeParsed.events.length} su kien</span>
+                    {trakeParsed.overall && (
+                      <Tag color="green" style={{ fontWeight: 'normal', fontSize: '12px' }}>+ Overall Description</Tag>
+                    )}
+                  </div>
+                  {trakeParsed.overall && (
+                    <div style={{ marginBottom: '8px', background: '#fff', padding: '6px 10px', borderRadius: '6px', border: '1px solid #d9f7be', color: '#237804' }}>
+                      <strong>Overall:</strong> {trakeParsed.overall}
+                    </div>
+                  )}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                    {trakeParsed.events.map((ev, i) => (
+                      <div key={i} style={{ display: 'flex', gap: '8px', alignItems: 'flex-start' }}>
+                        <span style={{
+                          background: '#52c41a', color: '#fff', borderRadius: '4px',
+                          padding: '1px 7px', fontSize: '11.5px', fontWeight: 'bold',
+                          minWidth: '28px', textAlign: 'center', flexShrink: 0, marginTop: '1px'
+                        }}>E{i + 1}</span>
+                        <span style={{ color: '#262626', lineHeight: '1.4' }}>{ev}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         )}

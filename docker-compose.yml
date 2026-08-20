@@ -8,8 +8,3 @@ services:
     volumes:
       - ./qdrant_storage:/qdrant/storage:z
     restart: unless-stopped
-    healthcheck:
-      test: [ "CMD-SHELL", "wget -q --spider http://localhost:6333/readyz || curl -s http://localhost:6333/readyz || exit 1" ]
-      interval: 5s
-      timeout: 3s
-      retries: 10

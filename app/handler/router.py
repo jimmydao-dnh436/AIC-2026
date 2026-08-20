@@ -1,4 +1,5 @@
 import logging
+import re
 from typing import Any, Optional
 from fastapi import APIRouter, Depends, Request
 from dependency_injector.wiring import Provide, inject
@@ -18,6 +19,57 @@ from app.infrastructure.qdrant.qdrant_vector_store import QdrantVectorStore
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
+
+# Pattern nhận diện prefix event: E1:, E2:, 1., 1), 2) ...
+_EVENT_PREFIX_RE = re.compile(
+    r'^(?:E\d+[:\.\)]\s*|\d+[:\.\)]\s*)',
+    re.IGNORECASE
+)
+# Dòng hướng dẫn như "tìm các sự kiện sau:", "các sự kiện:"
+_GUIDE_LINE_RE = re.compile(
+    r'^(tim|find|tìm|các|cac)\s*(cac|các)?\s*(su kien|sự kiện|event)',
+    re.IGNORECASE
+)
+
+
+def _parse_trake_raw_query(raw: str) -> tuple[str, list[str]]:
+    """
+    Tách câu query TRAKE phức tạp (format BTC) thành (overall_description, event_list).
+
+    Hỗ trợ:
+      - Dòng đầu là overall description trước khi gặp E1/E2/...
+      - Prefix event: E1:, E2:, 1., 2., v.v.
+      - Dòng không có prefix → fallback split theo newline
+    """
+    if not raw or not raw.strip():
+        return '', []
+
+    lines = [l.strip() for l in raw.split('\n') if l.strip()]
+    event_lines: list[str] = []
+    overall_lines: list[str] = []
+    seen_event = False
+
+    for line in lines:
+        if _EVENT_PREFIX_RE.match(line):
+            seen_event = True
+            content = _EVENT_PREFIX_RE.sub('', line).strip()
+            if content:
+                event_lines.append(content)
+        elif not seen_event:
+            if not _GUIDE_LINE_RE.match(line):
+                overall_lines.append(line)
+        # Sau khi đã thấy event, bỏ qua dòng không phải event prefix
+        # (thường là phần giải thích thêm trong cùng event — đã gộp vào line trước)
+
+    # Nếu không có event nào → fallback split theo #/;/dòng
+    if not event_lines:
+        fallback = [s.strip() for s in re.split(r'[#;]+|\n', raw) if s.strip()]
+        return '', fallback
+
+    overall = ' '.join(overall_lines).strip()
+    return overall, event_lines
+
+
 
 
 @router.get("/health", tags=["system"])
@@ -248,21 +300,40 @@ async def trake_align(
     try:
         data = await request.json() or {}
         event_descriptions = data.get("event_descriptions") or data.get("events") or []
-        if isinstance(event_descriptions, str):
-            event_descriptions = [e.strip() for e in event_descriptions.split(",") if e.strip()]
 
+        # Xử lý khi event_descriptions là raw string nhiều dòng (format BTC)
+        if isinstance(event_descriptions, str):
+            overall, event_descriptions = _parse_trake_raw_query(event_descriptions)
+            if not data.get("overall_description"):
+                data["overall_description"] = overall
+        elif isinstance(event_descriptions, list) and len(event_descriptions) == 1:
+            # Người dùng paste cả query vào 1 phần tử list → thử parse
+            single = event_descriptions[0].strip()
+            if '\n' in single or re.search(r'E\d+[:\.]', single):
+                overall, event_descriptions = _parse_trake_raw_query(single)
+                if not data.get("overall_description"):
+                    data["overall_description"] = overall
+
+        # Fallback sang query keys query1/query2/query3/query4
         if not event_descriptions:
             for k in ["query1", "query2", "query3", "query4"]:
                 if data.get(k):
                     event_descriptions.append(data.get(k))
 
         overall_description = data.get("overall_description") or data.get("query_text")
-        top_k_videos = int(data.get("top_k_videos", 5))
+        top_k_videos = int(data.get("top_k_videos", 8))
+        max_submissions = int(data.get("max_submissions", 100))
+
+        logger.info(
+            "TRAKE align: %d events, overall=%r, top_k_videos=%d",
+            len(event_descriptions), (overall_description or '')[:80], top_k_videos
+        )
 
         result = trake_service.process_trake(
             event_descriptions=event_descriptions,
             overall_description=overall_description,
             top_k_videos=top_k_videos,
+            max_submissions=max_submissions,
         )
         return result
     except Exception as e:

@@ -110,6 +110,75 @@ export default function Jobs() {
   const [ansOpen,       setAnsOpen]       = useState(false)
   const [ansInf,        setAnsInf]        = useState(null)
 
+  // ── CSV Notepad Panel ──────────────────────────────────────────────────────
+  const [notepadOpen,  setNotepadOpen]  = useState(true)
+  const [notepadLines, setNotepadLines] = useState([])
+  const [notepadFile,  setNotepadFile]  = useState('query-1-kis')
+
+  const notepadAppend = (line) => {
+    setNotepadLines(prev => {
+      if (prev.length >= 100) {
+        message.warning('Notepad đã đạt giới hạn 100 dòng theo quy định BTC!')
+        return prev
+      }
+      return [...prev, line]
+    })
+  }
+
+  const notepadDeleteRow = (idx) => {
+    setNotepadLines(prev => prev.filter((_, i) => i !== idx))
+  }
+
+  const notepadUpdateRow = (idx, val) => {
+    setNotepadLines(prev => prev.map((l, i) => i === idx ? val : l))
+  }
+
+  const notepadClearAll = () => {
+    if (window.confirm(`Xóa toàn bộ ${notepadLines.length} dòng trong Notepad?`)) {
+      setNotepadLines([])
+      message.success('Đã xóa toàn bộ Notepad!')
+    }
+  }
+
+  const notepadExportCsv = () => {
+    if (notepadLines.length === 0) {
+      message.warning('Notepad trống — không có gì để export!')
+      return
+    }
+    const filename = (notepadFile.trim() || 'output') + '.csv'
+    const csvContent = notepadLines.join('\r\n')
+    const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' })
+    const url  = URL.createObjectURL(blob)
+    const a    = document.createElement('a')
+    a.href     = url
+    a.download = filename
+    document.body.appendChild(a)
+    a.click()
+    document.body.removeChild(a)
+    URL.revokeObjectURL(url)
+    message.success(`Đã export ${notepadLines.length} dòng → ${filename}`)
+  }
+
+  // ── Notepad Drag & Drop Reorder ────────────────────────────────────────────
+  const dragIdx     = React.useRef(null)  // index đang kéo
+  const dragOverIdx = React.useRef(null)  // index đang hover qua
+  const [dragOverState, setDragOverState] = useState(null) // để trigger re-render visual
+
+  const notepadReorder = () => {
+    const from = dragIdx.current
+    const to   = dragOverIdx.current
+    if (from === null || to === null || from === to) return
+    setNotepadLines(prev => {
+      const arr  = [...prev]
+      const item = arr.splice(from, 1)[0]
+      arr.splice(to, 0, item)
+      return arr
+    })
+    dragIdx.current     = null
+    dragOverIdx.current = null
+    setDragOverState(null)
+  }
+
   // ── API Health Check ───────────────────────────────────────────────────────
   const [apiOk, setApiOk] = useState(null)
   const [serverModel, setServerModel] = useState('JINA')
@@ -266,20 +335,21 @@ export default function Jobs() {
     }
   }, [trakeQuery, parseTrakeQuery])
 
-  // ── Copy to Clipboard with Strict Official BTC Formats ─────────────────────
+  // ── Copy to Clipboard + Append to Notepad ─────────────────────────────────
   const copyClipboardByTask = (item) => {
     let text = ''
     if (taskType === 'qa') {
       const ans = qaResult?.answer || item.answer || 'Chua co dap an'
-      text = `${item.video_id}, ${item.frame_id}, "${ans}"`
+      text = `${item.video_id},${item.frame_id},"${ans}"`
     } else if (taskType === 'trake') {
-      text = trakeResult?.submission?.submission_code || `${item.video_id}, ${item.frame_id}`
+      text = trakeResult?.submission?.submission_code || `${item.video_id},${item.frame_id}`
     } else {
       // Default KIS
-      text = `${item.video_id}, ${item.frame_id}`
+      text = `${item.video_id},${item.frame_id}`
     }
     navigator.clipboard.writeText(text)
-    message.success(`Da copy: ${text}`)
+    notepadAppend(text)
+    message.success(`✅ Đã copy + thêm vào Notepad: ${text}`)
   }
 
   // ── Current Tab's Active State ─────────────────────────────────────────────
@@ -406,8 +476,160 @@ export default function Jobs() {
     )
   }
 
+  // ── Notepad Panel Component ────────────────────────────────────────────────
+  const NotepadPanel = (
+    <>
+      {/* Floating toggle button (hiện khi panel đóng) */}
+      {!notepadOpen && (
+        <button
+          id="notepad-toggle-btn"
+          className={styles.notepadToggle}
+          onClick={() => setNotepadOpen(true)}
+          title="Mở CSV Notepad"
+        >
+          📋 CSV
+          {notepadLines.length > 0 && (
+            <span className={styles.notepadToggleBadge}>{notepadLines.length}</span>
+          )}
+        </button>
+      )}
+
+      {/* Side Panel */}
+      <aside
+        id="notepad-panel"
+        className={`${styles.notepadPanel} ${notepadOpen ? '' : styles.notepadPanelHidden}`}
+      >
+        {/* Header */}
+        <div className={styles.notepadHeader}>
+          <span className={styles.notepadTitle}>📋 CSV Notepad ({notepadLines.length}/100)</span>
+          <button
+            className={styles.notepadCloseBtn}
+            onClick={() => setNotepadOpen(false)}
+            title="Thu nhỏ panel"
+          >
+            ×
+          </button>
+        </div>
+
+        {/* Filename input */}
+        <div className={styles.notepadFilenameRow}>
+          <span className={styles.notepadFilenameLabel}>Tên file:</span>
+          <input
+            id="notepad-filename-input"
+            className={styles.notepadFilenameInput}
+            type="text"
+            value={notepadFile}
+            onChange={e => setNotepadFile(e.target.value)}
+            placeholder="query-1-kis"
+            spellCheck={false}
+          />
+          <span className={styles.notepadFilenameExt}>.csv</span>
+        </div>
+
+        {/* Info bar */}
+        <div className={styles.notepadInfo}>
+          <span>Click nút xanh trên card để thêm dòng</span>
+          <span style={{ color: notepadLines.length >= 100 ? '#ff4d4f' : '#8c8c8c' }}>
+            {notepadLines.length}/100 dòng
+          </span>
+        </div>
+
+        {/* Body — danh sách dòng */}
+        <div className={styles.notepadBody}>
+          {notepadLines.length === 0 ? (
+            <div className={styles.notepadEmpty}>
+              <span style={{ fontSize: '28px' }}>📄</span>
+              <span>Chưa có dòng nào</span>
+              <span style={{ fontSize: '11px', color: '#bfbfbf', lineHeight: 1.6 }}>
+                Bấm nút xanh lá <strong>"Copy (...)"</strong><br/>
+                trên card frame để thêm vào đây
+              </span>
+            </div>
+          ) : (
+            notepadLines.map((line, idx) => (
+              <div
+                key={idx}
+                className={[
+                  styles.notepadRow,
+                  dragOverState === idx ? styles.notepadRowDragOver : ''
+                ].join(' ')}
+                draggable
+                onDragStart={() => { dragIdx.current = idx }}
+                onDragOver={e => {
+                  e.preventDefault()
+                  dragOverIdx.current = idx
+                  setDragOverState(idx)
+                }}
+                onDragLeave={() => {
+                  if (dragOverIdx.current === idx) setDragOverState(null)
+                }}
+                onDrop={e => {
+                  e.preventDefault()
+                  notepadReorder()
+                }}
+                onDragEnd={() => {
+                  dragIdx.current     = null
+                  dragOverIdx.current = null
+                  setDragOverState(null)
+                }}
+              >
+                {/* Drag handle */}
+                <span className={styles.notepadDragHandle} title="Kéo để sắp xếp">⠿</span>
+                <span className={styles.notepadRowNum}>{idx + 1}.</span>
+                <textarea
+                  className={styles.notepadRowText}
+                  value={line}
+                  rows={1}
+                  onChange={e => {
+                    e.target.style.height = 'auto'
+                    e.target.style.height = e.target.scrollHeight + 'px'
+                    notepadUpdateRow(idx, e.target.value)
+                  }}
+                  onFocus={e => {
+                    e.target.style.height = 'auto'
+                    e.target.style.height = e.target.scrollHeight + 'px'
+                  }}
+                  onMouseDown={e => e.stopPropagation()}
+                  spellCheck={false}
+                />
+                <button
+                  className={styles.notepadRowDel}
+                  onClick={() => notepadDeleteRow(idx)}
+                  title={`Xóa dòng ${idx + 1}`}
+                >
+                  🗑
+                </button>
+              </div>
+            ))
+          )}
+        </div>
+
+        {/* Footer */}
+        <div className={styles.notepadFooter}>
+          <button
+            id="notepad-clear-btn"
+            className={styles.notepadBtnClear}
+            onClick={notepadClearAll}
+            disabled={notepadLines.length === 0}
+          >
+            🗑 Xóa tất cả
+          </button>
+          <button
+            id="notepad-export-btn"
+            className={styles.notepadBtnExport}
+            onClick={notepadExportCsv}
+            disabled={notepadLines.length === 0}
+          >
+            💾 Export .csv
+          </button>
+        </div>
+      </aside>
+    </>
+  )
+
   return (
     <div className={styles.appContainer}>
+      {NotepadPanel}
       {/* Top Navbar */}
       <header className={styles.header}>
         <div className={styles.headerLeft}>
@@ -448,7 +670,7 @@ export default function Jobs() {
       </header>
 
       {/* Main Container */}
-      <main className={styles.main}>
+      <main className={`${styles.main} ${notepadOpen ? styles.mainWithNotepad : ''}`}>
         {/* ── TAB 1: KIS SEARCH PANEL ── */}
         {taskType === 'kis' && (
           <div className={styles.searchPanel}>

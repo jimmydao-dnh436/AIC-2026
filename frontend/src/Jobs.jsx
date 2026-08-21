@@ -646,7 +646,16 @@ export default function Jobs() {
               <button
                 key={t.key}
                 className={taskType === t.key ? styles.taskTabActive : styles.taskTab}
-                onClick={() => setTaskType(t.key)}
+                onClick={() => {
+                  setTaskType(t.key)
+                  if (t.key === 'trake') {
+                    if (notepadFile === 'query-1-kis' || notepadFile === 'query-1-qa') setNotepadFile('query-1-trake')
+                  } else if (t.key === 'qa') {
+                    if (notepadFile === 'query-1-kis' || notepadFile === 'query-1-trake') setNotepadFile('query-1-qa')
+                  } else if (t.key === 'kis') {
+                    if (notepadFile === 'query-1-qa' || notepadFile === 'query-1-trake') setNotepadFile('query-1-kis')
+                  }
+                }}
               >
                 {t.label}
               </button>
@@ -1003,11 +1012,15 @@ export default function Jobs() {
                   className={styles.btnAction}
                   style={{ background: '#52c41a', color: '#fff', border: 'none', padding: '6px 14px', borderRadius: '6px', cursor: 'pointer', fontWeight: 'bold' }}
                   onClick={() => {
-                    navigator.clipboard.writeText(trakeResult.submission.submission_code)
-                    message.success(`Copied: ${trakeResult.submission.submission_code}`)
+                    const code = trakeResult.submission?.submission_code
+                    if (code) {
+                      navigator.clipboard.writeText(code)
+                      notepadAppend(code)
+                      message.success(`✅ Đã copy + thêm vào Notepad: ${code}`)
+                    }
                   }}
                 >
-                  Copy Submission Code
+                  Copy Mã Nộp TRAKE
                 </button>
                 <button
                   className={styles.btnAction}
@@ -1134,11 +1147,32 @@ export default function Jobs() {
             {/* Collapsible 100 Variations Portfolio Table */}
             {showPortfolio && trakeResult.submission?.all_submissions && (
               <div style={{ marginTop: '20px', borderTop: '1px solid #e6f4ff', paddingTop: '16px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '10px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '10px', flexWrap: 'wrap', gap: '8px' }}>
                   <div style={{ fontSize: '15px', fontWeight: 'bold', color: '#1f1f1f' }}>
                     DANH SACH 100 BIEN THE NOP BAI (PORTFOLIO VARIATIONS — TOI UU FINAL SCORE R@k):
                   </div>
-                  <Tag color="blue">{trakeResult.submission.portfolio_strategy}</Tag>
+                  <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+                    <button
+                      style={{ background: '#1677ff', color: '#fff', border: 'none', padding: '4px 12px', borderRadius: '4px', fontSize: '12px', cursor: 'pointer', fontWeight: 'bold' }}
+                      onClick={() => {
+                        const top10 = trakeResult.submission.all_submissions.slice(0, 10)
+                        top10.forEach(s => notepadAppend(s.submission_code))
+                        message.success(`✅ Đã thêm Top 10 biến thể TRAKE vào bảng Notepad!`)
+                      }}
+                    >
+                      + Thêm Top 10 vào Notepad
+                    </button>
+                    <button
+                      style={{ background: '#722ed1', color: '#fff', border: 'none', padding: '4px 12px', borderRadius: '4px', fontSize: '12px', cursor: 'pointer', fontWeight: 'bold' }}
+                      onClick={() => {
+                        trakeResult.submission.all_submissions.forEach(s => notepadAppend(s.submission_code))
+                        message.success(`✅ Đã thêm tất cả ${trakeResult.submission.all_submissions.length} biến thể vào bảng Notepad!`)
+                      }}
+                    >
+                      + Thêm tất cả vào Notepad
+                    </button>
+                    <Tag color="blue">{trakeResult.submission.portfolio_strategy}</Tag>
+                  </div>
                 </div>
                 <div style={{ maxHeight: '280px', overflowY: 'auto', border: '1px solid #d9d9d9', borderRadius: '6px' }}>
                   <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px', textAlign: 'left' }}>
@@ -1160,10 +1194,11 @@ export default function Jobs() {
                           <td style={{ padding: '8px 12px', color: '#8c8c8c' }}>{sub.confidence_score}</td>
                           <td style={{ padding: '8px 12px', textAlign: 'center' }}>
                             <button
-                              style={{ background: '#52c41a', color: '#fff', border: 'none', padding: '3px 8px', borderRadius: '4px', fontSize: '11px', cursor: 'pointer' }}
+                              style={{ background: '#52c41a', color: '#fff', border: 'none', padding: '3px 8px', borderRadius: '4px', fontSize: '11px', cursor: 'pointer', fontWeight: 'bold' }}
                               onClick={() => {
                                 navigator.clipboard.writeText(sub.submission_code)
-                                message.success(`Da copy Rank #${sIdx + 1}: ${sub.submission_code}`)
+                                notepadAppend(sub.submission_code)
+                                message.success(`✅ Đã copy Rank #${sIdx + 1} + thêm vào bảng: ${sub.submission_code}`)
                               }}
                             >
                               Copy

@@ -139,6 +139,92 @@ class MongoMetadataRepository:
                     v_ids.add(str(v))
             return sorted(list(v_ids))
 
+    def _search_asr_collection(self, asr_text: str, video_id: Optional[str] = None, k: int = 100) -> list[int]:
+        """Tìm kiếm mờ (Fuzzy Search) trên collection 'asr' của MongoDB Cloud và ánh xạ sang danh sách idx keyframe tương ứng."""
+        if not asr_text or not asr_text.strip() or self.db is None:
+            return []
+
+        clean_text = asr_text.strip()
+        tokens = [w.strip() for w in re.split(r'[\s,.;:!?\-+]+', clean_text) if len(w.strip()) >= 2]
+        if not tokens:
+            tokens = [clean_text]
+
+        try:
+            asr_col = self.db["asr"]
+            filter_query: dict[str, Any] = {}
+            if video_id and str(video_id).strip():
+                filter_query["video_id"] = str(video_id).strip()
+
+            # 1. Tìm kiếm đa từ khóa trên collection 'asr' (25.168 documents)
+            token_conditions = [{"text": {"$regex": re.escape(t), "$options": "i"}} for t in tokens[:8]]
+            if len(tokens) > 1:
+                search_query = {"$and": [filter_query, {"$or": token_conditions}]} if filter_query else {"$or": token_conditions}
+            else:
+                search_query = {"$and": [filter_query, token_conditions[0]]} if filter_query else token_conditions[0]
+
+            cursor = asr_col.find(
+                search_query,
+                {"_id": 0, "video_id": 1, "frame_start": 1, "frame_end": 1, "t_start": 1, "t_end": 1, "text": 1}
+            ).limit(200)
+            asr_docs = list(cursor)
+
+            if not asr_docs:
+                return []
+
+            # 2. Chấm điểm độ khớp từ khóa (Keyword Match Scoring)
+            def score_asr_doc(doc: dict[str, Any]) -> float:
+                doc_text = str(doc.get("text", "")).lower()
+                if clean_text.lower() in doc_text:
+                    return 10.0 + len(clean_text)
+                return sum(1.0 for t in tokens if t.lower() in doc_text)
+
+            asr_docs.sort(key=score_asr_doc, reverse=True)
+
+            # 3. Gom các khoảng frame của các đoạn ASR điểm cao nhất
+            frame_conditions = []
+            seen_spans = set()
+            for doc in asr_docs[:50]:
+                v_id = doc.get("video_id")
+                f_start = doc.get("frame_start", 0)
+                f_end = doc.get("frame_end", 0)
+                if not f_start and not f_end and "t_start" in doc:
+                    f_start = int(doc.get("t_start", 0) * 25)
+                    f_end = int(doc.get("t_end", 0) * 25)
+
+                if v_id and (v_id, f_start, f_end) not in seen_spans:
+                    seen_spans.add((v_id, f_start, f_end))
+                    frame_conditions.append({
+                        "video_id": v_id,
+                        "frame_id": {"$gte": max(0, f_start - 25), "$lte": f_end + 25}
+                    })
+
+            if not frame_conditions:
+                return []
+
+            # 4. Truy vấn lấy danh sách keyframe idx từ collection 'ocr' (chứa toàn bộ 317.961 keyframes)
+            target_col = self.collection if self.collection is not None else self.db["ocr"]
+            matched_indices = []
+            batch_size = 25
+            for i in range(0, len(frame_conditions), batch_size):
+                chunk = frame_conditions[i : i + batch_size]
+                f_cursor = target_col.find(
+                    {"$or": chunk},
+                    {"_id": 0, "idx": 1, "frame_id": 1, "video_id": 1}
+                ).limit(k * 2)
+                for f_doc in f_cursor:
+                    idx = f_doc.get("idx")
+                    if idx is not None and idx not in matched_indices:
+                        matched_indices.append(int(idx))
+                        if len(matched_indices) >= k:
+                            break
+                if len(matched_indices) >= k:
+                    break
+
+            return matched_indices[:k]
+        except Exception as e:
+            logger.error("ASR search on MongoDB failed: %s", e)
+            return []
+
     def fuzzy_search(
         self,
         detection: Optional[list[str]] = None,
@@ -153,42 +239,22 @@ class MongoMetadataRepository:
         if self.collection is None and not self._memory_store:
             return []
 
-        if self.collection is not None:
-            asr_frame_indices = []
-            if asr_text and self.db is not None:
-                try:
-                    asr_cursor = self.db["asr"].find(
-                        {"text": {"$regex": re.escape(asr_text), "$options": "i"}},
-                        {"_id": 0, "video_id": 1, "frame_start": 1, "frame_end": 1}
-                    ).limit(5)
-                    or_conditions = []
-                    for asr_doc in asr_cursor:
-                        v_id = asr_doc.get("video_id")
-                        f_start = asr_doc.get("frame_start", 0)
-                        f_end = asr_doc.get("frame_end", 0)
-                        if v_id:
-                            or_conditions.append({
-                                "video_id": v_id,
-                                "frame_id": {"$gte": f_start, "$lte": f_end}
-                            })
-                    if or_conditions:
-                        f_cursor = self.collection.find(
-                            {"$or": or_conditions},
-                            {"_id": 0, "idx": 1}
-                        ).limit(20)
-                        for f_doc in f_cursor:
-                            if "idx" in f_doc and f_doc["idx"] not in asr_frame_indices:
-                                asr_frame_indices.append(f_doc["idx"])
-                except Exception as asr_err:
-                    logger.debug("ASR collection search failed: %s", asr_err)
+        # 1. Nếu chỉ tìm ASR (Lời thoại) -> Sử dụng luồng ASR Fuzzy Search chuyên biệt
+        if asr_text and not text and not objects and not detection:
+            return self._search_asr_collection(asr_text=asr_text, video_id=video_id, k=k)
 
+        asr_frame_indices = []
+        if asr_text:
+            asr_frame_indices = self._search_asr_collection(asr_text=asr_text, video_id=video_id, k=k)
+
+        if self.collection is not None:
             try:
                 pipeline = self._build_atlas_search_pipeline(
                     detection=detection,
                     objects=objects,
                     operator=operator,
                     text=text,
-                    asr_text=asr_text,
+                    asr_text=None,
                     video_id=video_id,
                     k=k,
                 )
@@ -206,7 +272,7 @@ class MongoMetadataRepository:
                     objects=objects,
                     operator=operator,
                     text=text,
-                    asr_text=asr_text,
+                    asr_text=None,
                     video_id=video_id,
                 )
                 direct_indices = []

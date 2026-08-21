@@ -9,7 +9,7 @@ logger = logging.getLogger(__name__)
 
 
 class HybridSearchService:
-    """Hợp nhất tìm kiếm ngữ nghĩa vector trên Qdrant và tìm kiếm mờ metadata trên MongoDB."""
+    """Động cơ Hợp nhất Đa phương thức 3 Chiều (3-Way Multimodal Hybrid Search: Visual Vector 1.2 + OCR 1.0 + ASR 0.8)."""
 
     def __init__(
         self,
@@ -39,10 +39,11 @@ class HybridSearchService:
         k: int = 100,
         skip_llm: bool = True,
     ) -> list[dict[str, Any]]:
-        """Thực hiện tìm kiếm lai (Hybrid Search) kết hợp giữa Vector Qdrant, MongoDB Fuzzy và Temporal Re-ranking."""
+        """Thực hiện tìm kiếm lai (3-Way Multimodal Hybrid Search) kết hợp Hình ảnh (Vector), Chữ viết (OCR) và Lời thoại (ASR)."""
         topk_indices = []
         score_dict: dict[int, float] = {}
 
+        # 1. Nếu có cấu hình temporal_fuzzy (tìm kiếm tuần tự theo thời gian)
         if temporal_fuzzy != -1:
             topk_fuzzy = self.mongo_repo.fuzzy_search(
                 detection=detection,
@@ -72,69 +73,91 @@ class HybridSearchService:
                 topk_indices = topk_fuzzy
 
         else:
-            search_ocr = text
-            search_asr = asr_text
-            target_query = query1
-
-            # Chỉ gọi LLM phân tích nếu người dùng bật augment=True hoặc không skip_llm
-            if not skip_llm and not search_ocr and not search_asr and query1:
-                from app.application.services.qa_answering_service import parse_query_with_llm
-                llm_parsed = parse_query_with_llm(query1)
-                ocr_kws = llm_parsed.get("ocr_keywords") or []
-                asr_kws = llm_parsed.get("asr_keywords") or []
-                if ocr_kws:
-                    search_ocr = ocr_kws[0]
-                if asr_kws:
-                    search_asr = asr_kws[0]
-                if llm_parsed.get("visual_description_vi"):
-                    target_query = llm_parsed["visual_description_vi"]
-
-            topk_faiss = []
-            if target_query:
-                topk_faiss, score_dict = self._retrieve_temporal_with_scores(
-                    query1=target_query, query2=query2, query3=query3,
-                    k=k, model_name=model_name, augment=augment, video_id=video_id, language=language
+            # 2. Xử lý tìm kiếm 3 luồng độc lập
+            # Luồng 1: Hình ảnh (Visual Vector)
+            topk_visual = []
+            if query1 and str(query1).strip():
+                # Tự động kích hoạt AI Visual Augmentation khi câu truy vấn có tính chất mô tả (> 3 từ) hoặc được yêu cầu
+                should_augment = augment or (len(str(query1).strip().split()) > 3)
+                topk_visual, score_dict = self._retrieve_temporal_with_scores(
+                    query1=str(query1).strip(),
+                    query2=query2,
+                    query3=query3,
+                    k=k,
+                    model_name=model_name,
+                    augment=should_augment,
+                    video_id=video_id,
+                    language=language,
                 )
 
-            # Tối ưu: Bỏ qua fuzzy_search nếu không có điều kiện lọc text/objects nào
-            has_filter = bool(search_ocr or search_asr or detection or objects)
-            topk_fuzzy = []
-            if has_filter:
-                topk_fuzzy = self.mongo_repo.fuzzy_search(
+            # Luồng 2: Chữ viết (OCR Text & Object Filter)
+            topk_ocr = []
+            has_ocr_filter = bool(text or objects or detection)
+            if has_ocr_filter:
+                topk_ocr = self.mongo_repo.fuzzy_search(
                     detection=detection,
                     objects=objects,
                     operator=operator,
-                    text=search_ocr,
-                    asr_text=search_asr,
+                    text=text,
+                    asr_text=None,
                     video_id=video_id,
                     k=k,
                 )
 
-            if not topk_fuzzy:
-                topk_indices = topk_faiss
-            elif not topk_faiss:
-                topk_indices = topk_fuzzy
+            # Luồng 3: Lời thoại (ASR Speech)
+            topk_asr = []
+            if asr_text and str(asr_text).strip():
+                topk_asr = self.mongo_repo.fuzzy_search(
+                    detection=None,
+                    objects=None,
+                    operator="AND",
+                    text=None,
+                    asr_text=str(asr_text).strip(),
+                    video_id=video_id,
+                    k=k,
+                )
+
+            # 3. Hợp nhất 3 Chiều Reciprocal Rank Fusion (3-Way Symmetric RRF)
+            active_sources = sum([bool(topk_visual), bool(topk_ocr), bool(topk_asr)])
+            if active_sources == 0:
+                return []
+            elif active_sources == 1:
+                topk_indices = topk_visual or topk_ocr or topk_asr
             else:
-                mapping = {idx: rank for rank, idx in enumerate(topk_fuzzy)}
-                idx_set = set(topk_fuzzy)
-                reranking = []
-                for i, idx in enumerate(topk_faiss):
-                    if idx in idx_set:
-                        reranking.append((idx, 1.0 / (100 + i) + 1.0 / (100 + mapping[idx])))
-                    else:
-                        reranking.append((idx, 1.0 / (100 + i)))
-                reranking.sort(key=lambda x: x[1], reverse=True)
-                topk_indices = [idx for idx, sc in reranking]
+                # Đa nguồn: Áp dụng RRF trọng số phân cấp toán học chuẩn
+                w_vec = 1.2
+                w_ocr = 1.0
+                w_asr = 0.8
+                k_const = 60.0
+
+                map_vec = {idx: r for r, idx in enumerate(topk_visual)}
+                map_ocr = {idx: r for r, idx in enumerate(topk_ocr)}
+                map_asr = {idx: r for r, idx in enumerate(topk_asr)}
+
+                all_unique = list(dict.fromkeys(topk_visual + topk_ocr + topk_asr))
+                rrf_scores = {}
+                for idx in all_unique:
+                    sc = 0.0
+                    if idx in map_vec:
+                        sc += w_vec / (k_const + map_vec[idx])
+                    if idx in map_ocr:
+                        sc += w_ocr / (k_const + map_ocr[idx])
+                    if idx in map_asr:
+                        sc += w_asr / (k_const + map_asr[idx])
+                    rrf_scores[idx] = sc
+
+                sorted_items = sorted(rrf_scores.items(), key=lambda x: x[1], reverse=True)[:k]
+                topk_indices = [idx for idx, sc in sorted_items]
 
         if not topk_indices:
             return []
 
-        # Lấy payload trực tiếp từ Qdrant Local (< 5ms)
+        # 4. Lấy siêu dữ liệu trực tiếp từ Qdrant Local Payload (< 5ms)
         results = self.vector_service.qdrant_store.get_payload_by_indices(topk_indices[:k])
         if not results:
             results = self.mongo_repo.get_by_indices(topk_indices[:k])
 
-        # Đính kèm điểm tương đồng (similarity score) trực tiếp mà không cần tính lại vector
+        # 5. Đính kèm điểm tương đồng (similarity score) chuẩn hóa
         for i, doc in enumerate(results):
             idx = doc.get("idx")
             if idx in score_dict:

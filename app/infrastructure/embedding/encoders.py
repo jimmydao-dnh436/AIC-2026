@@ -32,26 +32,19 @@ def translate_vi_to_en(text: str) -> str:
     return clean_text
 
 
-def augment_query(query: str, num: int = 5, api_key: Optional[str] = None) -> list[str]:
-    """Sử dụng Gemini sinh thêm các câu biến thể đồng nghĩa."""
-    if not query or not query.strip():
-        return [query]
-
-    clean_query = query.strip()
-    augmented = [clean_query]
-    key = api_key or os.getenv("GEMINI_API_KEY", "")
-
-    if not key:
-        return augmented
-
+@lru_cache(maxsize=2048)
+def _augment_query_cached(clean_query: str, num: int, key: str) -> tuple[str, ...]:
+    """Hàm sinh câu thị giác Tiếng Việt qua Gemini được cache trong bộ nhớ."""
     try:
         from google import genai
         client = genai.Client(api_key=key)
         prompt = (
-            f"Bạn hãy vào vai là một chuyên gia tạo prompt cho Gemini, "
-            f"sinh thêm cho tôi {num} câu bằng TIẾNG VIỆT tương tự ngữ nghĩa của \"{clean_query}\" "
-            f"cho mục đích tìm kiếm khung hình video trong cuộc thi AI Challenge, "
-            f"trả về dạng một chuỗi các câu cách nhau bởi dấu #, no yapping"
+            f"Bạn là chuyên gia thị giác AI cho cuộc thi AI Challenge.\n"
+            f"Hãy phân tích câu truy vấn sau: \"{clean_query}\"\n"
+            f"Nhiệm vụ:\n"
+            f"1. Lọc bỏ các từ đàm thoại hoặc mệnh lệnh (như 'Đoạn video về...', 'Hãy tìm chính xác...', 'phân cảnh...', 'cho biết...').\n"
+            f"2. Sinh {num} câu mô tả thị giác thuần túy bằng TIẾNG VIỆT súc tích nhất (tập trung vào con người, trang phục, hành động, đồ vật, bối cảnh) phục vụ tìm kiếm khung hình video.\n"
+            f"Trả về ĐÚNG các câu cách nhau bởi dấu #, không kèm bất kỳ giải thích nào khác."
         )
         gemini_model_cfg = os.getenv("GEMINI_MODEL", "gemini-3.7-flash").strip()
         models_to_try = [gemini_model_cfg] if gemini_model_cfg else []
@@ -69,14 +62,32 @@ def augment_query(query: str, num: int = 5, api_key: Optional[str] = None) -> li
                     raw = resp.text.strip()
                     parts = [p.strip() for p in raw.split("#") if p.strip()]
                     if parts:
-                        augmented.extend(parts[:num])
-                        return list(dict.fromkeys(augmented))
+                        return tuple(parts[:num])
             except Exception:
                 continue
     except Exception as e:
         logger.debug("Gemini query augmentation failed (%s). Using original query.", e)
 
-    return augmented
+    return ()
+
+
+def augment_query(query: str, num: int = 3, api_key: Optional[str] = None) -> list[str]:
+    """Sử dụng Gemini lọc bỏ từ đàm thoại thừa và sinh các câu mô tả thị giác biến thể bằng TIẾNG VIỆT súc tích."""
+    if not query or not query.strip():
+        return [query]
+
+    clean_query = query.strip()
+    augmented = [clean_query]
+    key = api_key or os.getenv("GEMINI_API_KEY", "")
+
+    if not key:
+        return augmented
+
+    cached_results = _augment_query_cached(clean_query, num, key)
+    if cached_results:
+        augmented.extend(list(cached_results))
+
+    return list(dict.fromkeys(augmented))
 
 
 # ─────────────────────────────────────────────────────────────────────────────

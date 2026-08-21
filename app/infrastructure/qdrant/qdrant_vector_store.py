@@ -62,11 +62,32 @@ class QdrantVectorStore:
             self.client = None
 
     def _ensure_collection(self):
-        """Đảm bảo collection tồn tại với 3 không gian Named Vectors: beit3 (1024d) + clip (1280d) + jina (768d)."""
+        """Đảm bảo collection tồn tại với 3 không gian Named Vectors: beit3 (1024d) + clip (1280d) + jina (1024d).
+
+        Migration tự động: Nếu collection cũ tồn tại với vector không tên (unnamed / single-vector
+        schema từ QdrantVectorRepository), collection đó sẽ bị xóa và tạo lại với named vectors.
+        Dữ liệu cũ cần được nạp lại sau khi migration.
+        """
         if not self.client:
             return
         try:
             collections = [c.name for c in self.client.get_collections().collections]
+            if COLLECTION_NAME in collections:
+                # Kiểm tra xem collection có dùng named vectors chưa.
+                # Nếu vectors_config là dict thì đã có named vectors, nếu là VectorParams đơn thì cần migrate.
+                info = self.client.get_collection(COLLECTION_NAME)
+                cfg = info.config.params.vectors
+                if not isinstance(cfg, dict):
+                    logger.warning(
+                        "Collection '%s' dùng unnamed vector (schema cũ). Đang xóa và tạo lại với named vectors...",
+                        COLLECTION_NAME,
+                    )
+                    self.client.delete_collection(COLLECTION_NAME)
+                    collections = []  # Tiếp tục xuống để tạo mới
+                else:
+                    logger.info("Qdrant collection '%s' đã có named vectors, không cần migration.", COLLECTION_NAME)
+                    return
+
             if COLLECTION_NAME not in collections:
                 self.client.create_collection(
                     collection_name=COLLECTION_NAME,
@@ -76,9 +97,10 @@ class QdrantVectorStore:
                         "jina": VectorParams(size=1024, distance=Distance.COSINE),
                     },
                 )
-                logger.info("Created Qdrant collection '%s' with Named Vectors: beit3(1024d), clip(1280d), jina(1024d)", COLLECTION_NAME)
-            else:
-                logger.info("Qdrant collection '%s' already exists.", COLLECTION_NAME)
+                logger.info(
+                    "Created Qdrant collection '%s' với Named Vectors: beit3(1024d), clip(1280d), jina(1024d)",
+                    COLLECTION_NAME,
+                )
         except Exception as e:
             logger.error("Failed to ensure Qdrant collection: %s", e)
 
@@ -155,34 +177,21 @@ class QdrantVectorStore:
 
                 results = []
                 try:
-                    if hasattr(self.client, "query_points"):
-                        res_obj = self.client.query_points(
-                            collection_name=COLLECTION_NAME,
-                            query=query_list,
-                            using=target_vector_name,
-                            query_filter=query_filter,
-                            limit=k,
-                        )
-                        results = res_obj.points
-                    else:
-                        results = self.client.search(
-                            collection_name=COLLECTION_NAME,
-                            query_vector=(target_vector_name, query_list),
-                            query_filter=query_filter,
-                            limit=k,
-                        )
+                    res_obj = self.client.query_points(
+                        collection_name=COLLECTION_NAME,
+                        query=query_list,
+                        using=target_vector_name,
+                        query_filter=query_filter,
+                        limit=k,
+                    )
+                    results = res_obj.points
                 except Exception as inner_err:
-                    logger.warning("query_points using='%s' failed (%s), trying search() with named vector...", target_vector_name, inner_err)
-                    try:
-                        results = self.client.search(
-                            collection_name=COLLECTION_NAME,
-                            query_vector=(target_vector_name, query_list),
-                            query_filter=query_filter,
-                            limit=k,
-                        )
-                    except Exception as e2:
-                        logger.error("Qdrant search with named vector '%s' failed: %s", target_vector_name, e2)
-                        return []
+                    logger.error(
+                        "query_points using='%s' failed: %s. Kiểm tra lại schema collection hoặc chạy lại server để trigger migration.",
+                        target_vector_name,
+                        inner_err,
+                    )
+                    return []
 
                 res_tuples = []
                 for res in results:

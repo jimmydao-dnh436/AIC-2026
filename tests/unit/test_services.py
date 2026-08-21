@@ -65,3 +65,31 @@ def test_similar_search_service() -> None:
     svc = SimilarSearchService(qdrant_store=mock_qdrant, mongo_repo=mock_mongo)
     res = svc.search(point_id="3000", k=5)
     assert len(res) == 2
+
+
+def test_hybrid_search_service_asr_fusion() -> None:
+    from app.application.services.hybrid_search_service import HybridSearchService
+    mock_mongo = MagicMock()
+    mock_mongo.fuzzy_search.return_value = [20, 21]
+    mock_mongo.get_by_indices.return_value = [
+        {"idx": 20, "video_id": "L21_V001", "frame_id": 570, "path": "p20.webp", "video_url": "url20"},
+        {"idx": 21, "video_id": "L21_V001", "frame_id": 571, "path": "p21.webp", "video_url": "url21"},
+    ]
+    mock_qdrant = MagicMock()
+    mock_qdrant.get_payload_by_indices.return_value = [
+        {"idx": 20, "video_id": "L21_V001", "frame_id": 570, "path": "p20.webp", "video_url": "url20"},
+        {"idx": 21, "video_id": "L21_V001", "frame_id": 571, "path": "p21.webp", "video_url": "url21"},
+        {"idx": 100, "video_id": "L21_V002", "frame_id": 10, "path": "p100.webp", "video_url": "url100"},
+    ]
+    mock_vec_svc = MagicMock()
+    mock_vec_svc.qdrant_store = mock_qdrant
+    mock_vec_svc.search.return_value = [(100, 0.9)]
+
+    hybrid_svc = HybridSearchService(mongo_repo=mock_mongo, qdrant_store=mock_qdrant, vector_service=mock_vec_svc)
+    results = hybrid_svc.search(query1="song nuoc", asr_text="dong bang", k=10)
+    assert len(results) > 0
+    # Frame 20/21 from ASR search should be present in results
+    res_indices = [r["idx"] for r in results]
+    assert 20 in res_indices
+    assert 100 in res_indices
+

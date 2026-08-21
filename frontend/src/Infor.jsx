@@ -22,10 +22,18 @@ export default function Infor({ frame, onClose }) {
       .finally(() => setLoading(false))
   }, [frame.video_id])
 
-  const makeUrl = p => {
-    if (!p) return null
-    if (p.startsWith('http')) return p
-    return `http://localhost:8080/${p.replace(/^\/+/, '')}`
+  const makeUrl = (p, vid, fid) => {
+    if (!p && !vid) return null
+    if (p && p.startsWith('http')) return p
+    if (vid && fid != null) {
+      const fStr = String(fid).padStart(6, '0')
+      return `/api/keyframes/${vid}/${fStr}.webp`
+    }
+    if (p) {
+      const clean = p.replace(/^Keyframes\//i, '').replace(/^\/+/, '')
+      return `/api/keyframes/${clean}`
+    }
+    return null
   }
 
   return (
@@ -44,7 +52,7 @@ export default function Infor({ frame, onClose }) {
               <div style={{ display:'grid', gridTemplateColumns:'repeat(5,1fr)', gap:8 }}>
                 {frames.map((f, i) => {
                   const payload = f.payload ?? {}
-                  const imgUrl = makeUrl(payload.path)
+                  const imgUrl = makeUrl(payload.path, payload.video_id || f.video_id, payload.frame_id || f.frame_id)
                   const isActive = f.frame_id === frame.frame_id
                   const time = payload.frame_stamp
                   return (

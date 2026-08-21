@@ -115,16 +115,13 @@ class HybridSearchService:
             elif not topk_faiss:
                 topk_indices = topk_fuzzy
             else:
-                mapping = {idx: rank for rank, idx in enumerate(topk_fuzzy)}
-                idx_set = set(topk_fuzzy)
-                reranking = []
+                rrf_scores: dict[int, float] = {}
                 for i, idx in enumerate(topk_faiss):
-                    if idx in idx_set:
-                        reranking.append((idx, 1.0 / (100 + i) + 1.0 / (100 + mapping[idx])))
-                    else:
-                        reranking.append((idx, 1.0 / (100 + i)))
-                reranking.sort(key=lambda x: x[1], reverse=True)
-                topk_indices = [idx for idx, sc in reranking]
+                    rrf_scores[idx] = rrf_scores.get(idx, 0.0) + 1.0 / (60 + i)
+                for j, idx in enumerate(topk_fuzzy):
+                    rrf_scores[idx] = rrf_scores.get(idx, 0.0) + 1.2 / (60 + j)
+                sorted_rerank = sorted(rrf_scores.items(), key=lambda x: x[1], reverse=True)
+                topk_indices = [idx for idx, _ in sorted_rerank]
 
         if not topk_indices:
             return []

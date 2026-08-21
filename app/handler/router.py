@@ -1,7 +1,9 @@
+import os
 import logging
 import re
 from typing import Any, Optional
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Request, Response
+from fastapi.responses import FileResponse
 from dependency_injector.wiring import Provide, inject
 
 from app.container import Container
@@ -358,7 +360,33 @@ async def index_frame(
     vec = doc.get("vector") or ([0.0] * 1024)
     qdrant_ok = qdrant_store.upsert_point(idx=idx, vector=vec, payload=doc)
 
-    return {"ok": mongo_ok and qdrant_ok, "idx": idx, "point_id": str(idx)}
+@router.get("/keyframes/{video_id}/{frame_name}", tags=["keyframes"])
+@router.get("/api/keyframes/{video_id}/{frame_name}", tags=["keyframes"])
+async def get_keyframe_image(video_id: str, frame_name: str):
+    """Phục vụ file ảnh keyframe thực tế từ thư mục frame/Keyframes cục bộ."""
+    clean_name = frame_name.strip()
+    if not clean_name.endswith(".webp") and not clean_name.endswith(".jpg"):
+        digits = "".join(filter(str.isdigit, clean_name))
+        clean_name = f"{int(digits):06d}.webp" if digits else f"{clean_name}.webp"
+
+    batch_id = video_id.split("_")[0] if "_" in video_id else video_id
+
+    possible_paths = [
+        os.path.abspath(os.path.join("..", "frame", batch_id, video_id, clean_name)),
+        os.path.abspath(os.path.join("..", "frame", video_id, clean_name)),
+        os.path.abspath(os.path.join("frame", batch_id, video_id, clean_name)),
+        os.path.abspath(os.path.join("frame", video_id, clean_name)),
+        os.path.abspath(os.path.join("Keyframes", video_id, clean_name)),
+        os.path.abspath(os.path.join("data", "Keyframes", video_id, clean_name)),
+        os.path.abspath(os.path.join("..", "Keyframes", video_id, clean_name)),
+    ]
+
+    for p in possible_paths:
+        if os.path.exists(p):
+            media_t = "image/webp" if p.endswith(".webp") else "image/jpeg"
+            return FileResponse(p, media_type=media_t)
+
+    return Response(status_code=404)
 
 
 def _normalize_doc(d: dict[str, Any], idx_rank: int = 1) -> dict[str, Any]:

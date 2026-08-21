@@ -47,15 +47,24 @@ function makeImageUrl(item) {
   if (!item) return null
   if (item.path && String(item.path).startsWith('http')) return item.path
 
-  // Trich xuat thumbnail tu YouTube URL
+  // 1. Phục vụ keyframe trực tiếp từ Backend qua /api/keyframes/{video_id}/{frame_id}.webp
+  if (item.video_id && item.frame_id != null) {
+    const fId = String(item.frame_id).padStart(6, '0')
+    return `/api/keyframes/${item.video_id}/${fId}.webp`
+  }
+
+  // 2. Nếu có item.path dạng Keyframes/...
+  if (item.path) {
+    const cleanPath = String(item.path).replace(/^Keyframes\//i, '').replace(/^\/+/, '')
+    return `/api/keyframes/${cleanPath}`
+  }
+
+  // 3. Fallback sang thumbnail YouTube nếu không có frame
   if (item.video_url) {
     const m = String(item.video_url).match(/(?:v=|\/embed\/|\.be\/)([\w-]{11})/)
     if (m) {
       return `https://img.youtube.com/vi/${m[1]}/hqdefault.jpg`
     }
-  }
-  if (item.path) {
-    return `http://localhost:8080/${String(item.path).replace(/^\/+/, '')}`
   }
   return null
 }
@@ -385,7 +394,18 @@ export default function Jobs() {
               src={imgUrl}
               alt=""
               className={styles.thumbImg}
-              onError={e => { e.currentTarget.style.display = 'none' }}
+              onError={e => {
+                const target = e.currentTarget
+                if (item.video_url && !target.dataset.fallback) {
+                  target.dataset.fallback = 'true'
+                  const m = String(item.video_url).match(/(?:v=|\/embed\/|\.be\/)([\w-]{11})/)
+                  if (m) {
+                    target.src = `https://img.youtube.com/vi/${m[1]}/hqdefault.jpg`
+                    return
+                  }
+                }
+                target.style.display = 'none'
+              }}
             />
           ) : (
             <div className={styles.thumbPlaceholder}>
@@ -1069,7 +1089,18 @@ export default function Jobs() {
                           src={imgUrl}
                           alt=""
                           style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-                          onError={e => { e.currentTarget.style.display = 'none' }}
+                          onError={e => {
+                            const target = e.currentTarget
+                            if (ev.video_url && !target.dataset.fallback) {
+                              target.dataset.fallback = 'true'
+                              const m = String(ev.video_url).match(/(?:v=|\/embed\/|\.be\/)([\w-]{11})/)
+                              if (m) {
+                                target.src = `https://img.youtube.com/vi/${m[1]}/hqdefault.jpg`
+                                return
+                              }
+                            }
+                            target.style.display = 'none'
+                          }}
                         />
                       ) : (
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', color: '#8c8c8c' }}>

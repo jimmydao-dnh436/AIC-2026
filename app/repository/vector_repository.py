@@ -23,6 +23,9 @@ from qdrant_client.models import (
     VectorParams,
 )
 
+import logging
+logger = logging.getLogger(__name__)
+
 COLLECTION_NAME = "aic2026_keyframes"
 
 
@@ -70,11 +73,34 @@ class QdrantVectorRepository(VectorRepositoryPort):
         self._ensure_collection()
 
     def _ensure_collection(self) -> None:
+        """Tạo collection với Named Vectors nếu chưa tồn tại.
+
+        Named vectors: beit3 (1024d), clip (1280d), jina (1024d).
+        Nếu collection cũ dùng unnamed vector (single-vector schema), sẽ bị xóa và tạo lại.
+        """
         existing = [c.name for c in self._client.get_collections().collections]
+        if COLLECTION_NAME in existing:
+            # Migrate nếu collection cũ dùng unnamed vector
+            info = self._client.get_collection(COLLECTION_NAME)
+            cfg = info.config.params.vectors
+            if not isinstance(cfg, dict):
+                logger.warning(
+                    "[VectorRepository] Collection '%s' dùng unnamed vector. Xóa và tạo lại với named vectors...",
+                    COLLECTION_NAME,
+                )
+                self._client.delete_collection(COLLECTION_NAME)
+                existing = []
+            else:
+                return  # Named vectors đã có, không cần làm gì thêm
+
         if COLLECTION_NAME not in existing:
             self._client.create_collection(
                 collection_name=COLLECTION_NAME,
-                vectors_config=VectorParams(size=self._vector_size, distance=Distance.COSINE),
+                vectors_config={
+                    "beit3": VectorParams(size=1024, distance=Distance.COSINE),
+                    "clip": VectorParams(size=1280, distance=Distance.COSINE),
+                    "jina": VectorParams(size=1024, distance=Distance.COSINE),
+                },
             )
             self._create_payload_indexes()
 
@@ -118,12 +144,25 @@ class QdrantVectorRepository(VectorRepositoryPort):
     # ------------------------------------------------------------------
 
     def hybrid_search(
-        self, query_vector: list[float], must_filters: dict[str, Any] | None, top_k: int
+        self,
+        query_vector: list[float],
+        must_filters: dict[str, Any] | None,
+        top_k: int,
+        using: str | None = None,
     ) -> list[dict[str, Any]]:
+        """Tìm kiếm vector + filter payload.
+
+        Args:
+            using: Tên named vector để tìm kiếm (\"beit3\", \"clip\", \"jina\").
+                   Mặc định lấy từ env ACTIVE_MODEL, fallback \"jina\".
+        """
+        import os
+        vector_name = using or (os.getenv("ACTIVE_MODEL", "jina") or "jina").strip().lower()
         query_filter = self._build_filter(must_filters) if must_filters else None
         result = self._client.query_points(
             collection_name=COLLECTION_NAME,
             query=query_vector,
+            using=vector_name,
             query_filter=query_filter,
             with_payload=True,
             limit=top_k,

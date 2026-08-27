@@ -5,6 +5,14 @@ import numpy as np
 import torch
 
 os.environ["KMP_DUPLICATE_LIB_OK"] = "TRUE"
+# Định tuyến cache của HuggingFace và PyTorch nếu được cấu hình trong .env
+if os.getenv("HF_HOME"):
+    os.environ["HF_HOME"] = os.getenv("HF_HOME")
+if os.getenv("TRANSFORMERS_CACHE"):
+    os.environ["TRANSFORMERS_CACHE"] = os.getenv("TRANSFORMERS_CACHE")
+if os.getenv("TORCH_HOME"):
+    os.environ["TORCH_HOME"] = os.getenv("TORCH_HOME")
+
 logger = logging.getLogger(__name__)
 
 from functools import lru_cache

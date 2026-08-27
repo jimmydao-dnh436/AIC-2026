@@ -149,9 +149,11 @@ class TRAKEAlignmentService:
         overall_vec:        Optional[np.ndarray],
         target_vector_name: str,
         top_videos:         int,
+        ocr_query:          Optional[str] = None,
+        asr_query:          Optional[str] = None,
     ) -> list[str]:
         """
-        Gom video ứng viên bằng query_points_groups (nhanh, đúng spec §2.3).
+        Gom video ứng viên bằng query_points_groups kết hợp OCR và ASR boost (nhanh, chuẩn spec §2.3).
         Fallback về vector_search + MongoDB nếu Qdrant version không hỗ trợ groups.
         """
         candidate_scores: dict[str, float] = {}
@@ -202,6 +204,24 @@ class TRAKEAlignmentService:
                 v_id = d.get("video_id") or d.get("L")
                 if v_id:
                     candidate_scores[v_id] = candidate_scores.get(v_id, 0.0) + boost
+
+        # Boost theo OCR text (nếu người dùng có nhập)
+        if ocr_query and ocr_query.strip():
+            ocr_matches = self.mongo_repo.fuzzy_search(text=ocr_query.strip(), k=50)
+            ocr_docs = self.mongo_repo.get_by_indices(ocr_matches)
+            for d in ocr_docs:
+                v_id = d.get("video_id") or d.get("L")
+                if v_id:
+                    candidate_scores[v_id] = candidate_scores.get(v_id, 0.0) + 2.0
+
+        # Boost theo ASR text (nếu người dùng có nhập)
+        if asr_query and asr_query.strip():
+            asr_matches = self.mongo_repo.fuzzy_search(asr_text=asr_query.strip(), k=50)
+            asr_docs = self.mongo_repo.get_by_indices(asr_matches)
+            for d in asr_docs:
+                v_id = d.get("video_id") or d.get("L")
+                if v_id:
+                    candidate_scores[v_id] = candidate_scores.get(v_id, 0.0) + 2.0
 
         ranked = sorted(candidate_scores.items(), key=lambda x: -x[1])
         return [v for v, _ in ranked[:top_videos]]
@@ -310,6 +330,8 @@ class TRAKEAlignmentService:
         self,
         event_descriptions:  list[str],
         overall_description: Optional[str] = None,
+        ocr_query:          Optional[str] = None,
+        asr_query:          Optional[str] = None,
         top_k_videos:        int = 8,
         max_submissions:     int = 100,
     ) -> dict[str, Any]:
@@ -317,8 +339,10 @@ class TRAKEAlignmentService:
         Quy trình TRAKE 3 Tầng hoàn chỉnh — chuẩn spec TRAKE_TEMPORAL_README.
 
         Args:
-            event_descriptions:  Danh sách mô tả sự kiện (E1..EN). Có thể là None.
-            overall_description: Mô tả tổng quát video (có thể None).
+            event_descriptions:  Danh sách mô tả sự kiện (E1..EN).
+            overall_description: Mô tả tổng quát video (tùy chọn).
+            ocr_query:          Từ khóa OCR bổ trợ (tùy chọn).
+            asr_query:          Từ khóa ASR bổ trợ (tùy chọn).
             top_k_videos:        Số video ứng viên tối đa đưa vào Viterbi.
             max_submissions:     Số lượng câu nộp portfolio tối đa (≤100).
         """
@@ -347,6 +371,8 @@ class TRAKEAlignmentService:
             overall_vec=overall_vec,
             target_vector_name=target_vector_name,
             top_videos=max(top_k_videos, self._DP_TOP_VIDEOS),
+            ocr_query=ocr_query,
+            asr_query=asr_query,
         )
         if not candidate_video_ids:
             return {"ok": False, "error": "Không tìm thấy video ứng viên phù hợp trong cơ sở dữ liệu"}
@@ -365,7 +391,6 @@ class TRAKEAlignmentService:
         logger.info("Stage 2: top=%s score=%.4f", ranked_videos[0]["video_id"], ranked_videos[0]["score"])
 
         # ══ TẦNG 3 + PORTFOLIO ════════════════════════════════════════════════
-        # Quyết định phân bổ đa video theo ngưỡng confidence (spec §3)
         use_two_videos = (
             len(ranked_videos) > 1
             and ranked_videos[1]["score"] > 0
@@ -414,7 +439,6 @@ class TRAKEAlignmentService:
         top1 = ranked_videos[0]
         selected_vid = top1["video_id"]
 
-        # Chạy lại tầng 3 cho top1 để lấy best frame cho UI
         if selected_vid in video_matrices_cache:
             frame_ids_all, _, payloads_all, V_all = video_matrices_cache[selected_vid]
             fid_to_payload = {fid: payloads_all[t] for t, fid in enumerate(frame_ids_all)}
@@ -451,7 +475,11 @@ class TRAKEAlignmentService:
                 "fps":               p.get("fps", 25.0),
             })
 
-        # Mã nộp chính thức = submission tốt nhất trong portfolio
+        # Trích xuất toàn bộ dải khung hình: 15 frames trước E1, 15 frames sau EN và TOÀN BỘ khoảng giữa [E1, EN]
+        f_first = aligned_events_ui[0]["frame_id"] if aligned_events_ui else 0
+        f_last = aligned_events_ui[-1]["frame_id"] if aligned_events_ui else 0
+        span_keyframes = self.get_event_span_keyframes(selected_vid, f_first, f_last, margin=15)
+
         official_code = (
             all_submissions[0]["submission_code"]
             if all_submissions
@@ -473,7 +501,9 @@ class TRAKEAlignmentService:
             },
             "stage2_alignment": {
                 "aligned_events": aligned_events_ui,
+                "span_keyframes": span_keyframes,
             },
+            "span_keyframes": span_keyframes,
             "submission": {
                 "video_id":           selected_vid,
                 "submission_code":    official_code,
@@ -481,6 +511,53 @@ class TRAKEAlignmentService:
                 "all_submissions":    all_submissions[:max_submissions],
             },
         }
+
+    def get_event_span_keyframes(
+        self,
+        video_id: str,
+        f_first: int,
+        f_last: int,
+        margin: int = 15,
+    ) -> list[dict[str, Any]]:
+        """
+        Trích xuất toàn bộ chuỗi khung hình từ [E_1 - 15 frames] đến [E_N + 15 frames],
+        bao gồm 100% tất cả keyframes ở khoảng giữa [E_1, E_N] trong cùng video.
+        """
+        try:
+            frame_ids_all, orders, payloads_all, _ = self.qdrant_store.video_matrix(video_id)
+            if not frame_ids_all:
+                return []
+
+            fid_to_pos = {fid: i for i, fid in enumerate(frame_ids_all)}
+            pos_first = fid_to_pos.get(f_first, 0)
+            pos_last = fid_to_pos.get(f_last, len(frame_ids_all) - 1)
+            if pos_first > pos_last:
+                pos_first, pos_last = pos_last, pos_first
+
+            start_pos = max(0, pos_first - margin)
+            end_pos = min(len(frame_ids_all) - 1, pos_last + margin)
+
+            span_frames = []
+            for p in range(start_pos, end_pos + 1):
+                fid = frame_ids_all[p]
+                pld = payloads_all[p] if p < len(payloads_all) else {}
+                stamp = pld.get("frame_stamp", 0.0)
+                span_frames.append({
+                    "video_id": video_id,
+                    "frame_id": fid,
+                    "keyframe_order": orders[p] if p < len(orders) else p,
+                    "frame_stamp": round(float(stamp), 2),
+                    "timestamp_ms": int(stamp * 1000),
+                    "path": pld.get("path", ""),
+                    "video_url": pld.get("video_url", ""),
+                    "ocr_text": pld.get("ocr_text", ""),
+                    "fps": pld.get("fps", 25.0),
+                    "is_event_anchor": (fid in [f_first, f_last]),
+                })
+            return span_frames
+        except Exception as e:
+            logger.warning("get_event_span_keyframes error: %s", e)
+            return []
 
     def temporal_neighbors(self, video_id: str, keyframe_order: int, window: int = 10) -> list[dict]:
         """Xem lân cận ±N keyframe quanh 1 frame theo keyframe_order."""

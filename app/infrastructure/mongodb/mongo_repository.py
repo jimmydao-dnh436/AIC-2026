@@ -8,46 +8,89 @@ logger = logging.getLogger(__name__)
 
 
 class MongoMetadataRepository:
-    """Quản lý lưu trữ metadata và thực hiện Fuzzy / Text Search trên MongoDB."""
+    """Quản lý lưu trữ metadata và thực hiện Atlas Search / Fuzzy / Text Search trên MongoDB."""
 
     def __init__(self, uri: Optional[str] = None, db_name: Optional[str] = None):
         """Khởi tạo kết nối MongoDB và thiết lập database/collection."""
         from dotenv import load_dotenv
         load_dotenv()
 
-        env_uri = os.getenv("MONGODB_URI", "").strip()
-        env_db = os.getenv("MONGODB_DB", "").strip()
+        env_uri = os.getenv("MONGO_SEARCH_URI") or os.getenv("MONGODB_URI", "").strip()
+        env_db = os.getenv("MONGO_SEARCH_DB") or os.getenv("MONGODB_DB", "").strip()
 
         self.uri = env_uri or uri or "mongodb://localhost:27017"
         self.db_name = env_db or db_name or "aic-2026"
         self.client: Optional[MongoClient] = None
         self.db = None
-        self.collection = None
+        self.collection = None        # OCR / Keyframes collection
+        self.ocr_collection = None    # Alias for OCR collection
+        self.asr_collection = None    # ASR speech segments collection
         self._memory_store: dict[int, dict[str, Any]] = {}
+        self._memory_asr_store: list[dict[str, Any]] = []
         self.connect()
 
     def connect(self):
-        """Thiết lập kết nối tới MongoDB và tạo index cho trường idx."""
+        """Thiết lập kết nối tới MongoDB và tự động nhận diện các collection OCR & ASR."""
         try:
             try:
                 import certifi
-                self.client = MongoClient(self.uri, tlsCAFile=certifi.where(), serverSelectionTimeoutMS=5000)
+                self.client = MongoClient(
+                    self.uri,
+                    tlsCAFile=certifi.where(),
+                    tlsAllowInvalidCertificates=True,
+                    serverSelectionTimeoutMS=5000
+                )
                 self.client.admin.command('ping')
             except Exception:
-                self.client = MongoClient(self.uri, serverSelectionTimeoutMS=5000)
+                self.client = MongoClient(
+                    self.uri,
+                    tlsAllowInvalidCertificates=True,
+                    serverSelectionTimeoutMS=5000
+                )
                 self.client.admin.command('ping')
+
             self.db = self.client[self.db_name]
             existing_cols = self.db.list_collection_names()
-            if "ocr" in existing_cols:
+
+            # 1. Phát hiện Collection OCR / Keyframes (ưu tiên: ocr_metadata -> ocr -> frames)
+            if "ocr_metadata" in existing_cols:
+                self.collection = self.db["ocr_metadata"]
+            elif "ocr" in existing_cols:
                 self.collection = self.db["ocr"]
             else:
                 self.collection = self.db["frames"]
-            self.collection.create_index([("idx", ASCENDING)], unique=True)
-            logger.info("Successfully connected to MongoDB at %s (using '%s' collection)", self.uri, self.collection.name)
+            self.ocr_collection = self.collection
+
+            # 2. Phát hiện Collection ASR (ưu tiên: asr_metadata -> asr)
+            if "asr_metadata" in existing_cols:
+                self.asr_collection = self.db["asr_metadata"]
+            elif "asr" in existing_cols:
+                self.asr_collection = self.db["asr"]
+            else:
+                self.asr_collection = self.db["asr"]
+
+            # Tạo index tối ưu
+            try:
+                self.collection.create_index([("idx", ASCENDING)], unique=True)
+                self.collection.create_index([("video_id", ASCENDING), ("frame_id", ASCENDING)])
+            except Exception as idx_err:
+                logger.debug("Create index on OCR collection: %s", idx_err)
+
+            try:
+                self.asr_collection.create_index([("video_id", ASCENDING), ("frame_start", ASCENDING), ("frame_end", ASCENDING)])
+            except Exception as asr_idx_err:
+                logger.debug("Create index on ASR collection: %s", asr_idx_err)
+
+            logger.info(
+                "Successfully connected to MongoDB at %s (OCR: '%s', ASR: '%s')",
+                self.uri, self.collection.name, self.asr_collection.name
+            )
         except Exception as e:
             logger.warning("Could not connect to MongoDB (%s). Using fallback in-memory store.", e)
             self.client = None
             self.collection = None
+            self.ocr_collection = None
+            self.asr_collection = None
             cache_file = os.path.join("data", "local_cache", "frames.json")
             if os.path.exists(cache_file):
                 try:
@@ -62,6 +105,326 @@ class MongoMetadataRepository:
                 except Exception as cache_err:
                     logger.warning("Could not load local frames cache (%s)", cache_err)
 
+    # ---------------------------------------------------------------------------
+    # 1. CORE OCR SEARCH (Atlas Search $search + Single Roundtrip Projection)
+    # ---------------------------------------------------------------------------
+    def search_ocr(
+        self,
+        query: str,
+        limit: int = 100,
+        max_edits: Optional[int] = 1,
+        prefix_length: int = 1,
+        video_id: Optional[str] = None,
+    ) -> list[dict[str, Any]]:
+        """
+        Tìm kiếm mờ toàn văn (Fuzzy Full-text Search) trên trường ocr_text.
+        Trả về trực tiếp danh sách keyframe documents đầy đủ trường trong 1 lượt gọi duy nhất.
+        """
+        if not query or not str(query).strip():
+            return []
+
+        clean_query = str(query).strip()
+
+        # 1. Thử Atlas Search ($search) trên index ocr_search
+        if self.collection is not None:
+            try:
+                search_text: dict[str, Any] = {
+                    "query": clean_query,
+                    "path": "ocr_text",
+                }
+                if max_edits is not None and max_edits > 0:
+                    search_text["fuzzy"] = {
+                        "maxEdits": max_edits,
+                        "prefixLength": prefix_length,
+                    }
+
+                pipeline: list[dict[str, Any]] = [
+                    {"$search": {"index": "ocr_search", "text": search_text}}
+                ]
+                if video_id:
+                    pipeline.append({"$match": {"$or": [{"video_id": str(video_id)}, {"L": str(video_id)}]}})
+
+                pipeline.extend([
+                    {"$limit": limit},
+                    {"$project": {
+                        "_id": 0,
+                        "idx": 1,
+                        "video_id": 1,
+                        "frame_id": 1,
+                        "path": 1,
+                        "video_url": 1,
+                        "ocr_text": 1,
+                        "fps": 1,
+                        "frame_stamp": 1,
+                        "objects": 1,
+                        "detection": 1,
+                        "score": {"$meta": "searchScore"},
+                    }}
+                ])
+                results = list(self.collection.aggregate(pipeline))
+                if results:
+                    return results
+            except Exception as e:
+                logger.debug("Atlas Search on ocr_search unavailable (%s). Falling back to Regex.", e)
+
+            # 2. Fallback sang Regex đơn kỳ (Single Projection Query)
+            try:
+                pattern = re.escape(clean_query)
+                filter_query: dict[str, Any] = {
+                    "$or": [
+                        {"ocr_text": {"$regex": pattern, "$options": "i"}},
+                        {"text": {"$regex": pattern, "$options": "i"}},
+                        {"text_description": {"$regex": pattern, "$options": "i"}},
+                    ]
+                }
+                if video_id:
+                    filter_query = {
+                        "$and": [
+                            {"$or": [{"video_id": str(video_id)}, {"L": str(video_id)}]},
+                            filter_query
+                        ]
+                    }
+
+                cursor = self.collection.find(filter_query, {"_id": 0}).limit(limit)
+                return list(cursor)
+            except Exception as regex_err:
+                logger.error("OCR Regex search failed: %s", regex_err)
+                return []
+
+        # 3. Fallback bộ nhớ (In-Memory)
+        results = []
+        pattern = re.escape(clean_query)
+        for doc in self._memory_store.values():
+            if video_id and str(doc.get("video_id") or doc.get("L")) != str(video_id):
+                continue
+            text_val = f"{doc.get('ocr_text', '')} {doc.get('text', '')}"
+            if re.search(pattern, text_val, re.IGNORECASE):
+                results.append(doc)
+                if len(results) >= limit:
+                    break
+        return results
+
+    # ---------------------------------------------------------------------------
+    # 2. CORE ASR SEARCH (Atlas Search $search + Keyframe Span Mapping)
+    # ---------------------------------------------------------------------------
+    def search_asr(
+        self,
+        query: str,
+        limit: int = 100,
+        max_edits: Optional[int] = 1,
+        prefix_length: int = 1,
+        video_id: Optional[str] = None,
+    ) -> list[dict[str, Any]]:
+        """
+        Tìm kiếm mờ (Fuzzy Search) trên trường text của asr_metadata,
+        sau đó ánh xạ trực tiếp sang các keyframe documents nằm trong khoảng [frame_start, frame_end].
+        """
+        if not query or not str(query).strip():
+            return []
+
+        clean_query = str(query).strip()
+        tokens = [w.strip() for w in re.split(r'[\s,.;:!?\-+]+', clean_query) if len(w.strip()) >= 2]
+        if not tokens:
+            tokens = [clean_query]
+
+        asr_col = self.asr_collection if self.asr_collection is not None else (self.db["asr"] if self.db is not None else None)
+        target_ocr_col = self.collection if self.collection is not None else (self.db["ocr"] if self.db is not None else None)
+
+        if asr_col is not None and target_ocr_col is not None:
+            asr_docs: list[dict[str, Any]] = []
+
+            # 1. Thử Atlas Search ($search) trên index asr_search
+            try:
+                search_text: dict[str, Any] = {
+                    "query": clean_query,
+                    "path": "text",
+                }
+                if max_edits is not None and max_edits > 0:
+                    search_text["fuzzy"] = {
+                        "maxEdits": max_edits,
+                        "prefixLength": prefix_length,
+                    }
+
+                asr_pipeline: list[dict[str, Any]] = [
+                    {"$search": {"index": "asr_search", "text": search_text}}
+                ]
+                if video_id:
+                    asr_pipeline.append({"$match": {"video_id": str(video_id)}})
+                asr_pipeline.extend([
+                    {"$limit": 50},
+                    {"$project": {
+                        "_id": 0,
+                        "video_id": 1,
+                        "frame_start": 1,
+                        "frame_end": 1,
+                        "t_start": 1,
+                        "t_end": 1,
+                        "text": 1,
+                        "score": {"$meta": "searchScore"},
+                    }}
+                ])
+                asr_docs = list(asr_col.aggregate(asr_pipeline))
+            except Exception as e:
+                logger.debug("Atlas Search on asr_search unavailable (%s). Falling back to Regex.", e)
+
+            # 2. Fallback sang Regex Search trên ASR
+            if not asr_docs:
+                try:
+                    token_conds = [{"text": {"$regex": re.escape(t), "$options": "i"}} for t in tokens[:8]]
+                    filter_q: dict[str, Any] = {}
+                    if video_id:
+                        filter_q["video_id"] = str(video_id)
+
+                    if len(tokens) > 1:
+                        asr_q = {"$and": [filter_q, {"$or": token_conds}]} if filter_q else {"$or": token_conds}
+                    else:
+                        asr_q = {"$and": [filter_q, token_conds[0]]} if filter_q else token_conds[0]
+
+                    cursor = asr_col.find(
+                        asr_q,
+                        {"_id": 0, "video_id": 1, "frame_start": 1, "frame_end": 1, "t_start": 1, "t_end": 1, "text": 1}
+                    ).limit(50)
+                    asr_docs = list(cursor)
+
+                    def score_asr_doc(doc: dict[str, Any]) -> float:
+                        doc_text = str(doc.get("text", "")).lower()
+                        if clean_query.lower() in doc_text:
+                            return 10.0 + len(clean_query)
+                        return sum(1.0 for t in tokens if t.lower() in doc_text)
+
+                    asr_docs.sort(key=score_asr_doc, reverse=True)
+                except Exception as asr_err:
+                    logger.error("ASR search query failed: %s", asr_err)
+                    return []
+
+            if not asr_docs:
+                return []
+
+            # 3. Ánh xạ các khoảng ASR sang keyframes trong 1 câu truy vấn gộp duy nhất
+            frame_conditions = []
+            seen_spans = set()
+            asr_text_map: dict[tuple[str, int], str] = {}
+
+            for doc in asr_docs[:30]:
+                v_id = str(doc.get("video_id", "")).strip()
+                f_start = doc.get("frame_start", 0)
+                f_end = doc.get("frame_end", 0)
+                if not f_start and not f_end and "t_start" in doc:
+                    f_start = int(doc.get("t_start", 0) * 25)
+                    f_end = int(doc.get("t_end", 0) * 25)
+
+                if v_id and (v_id, f_start, f_end) not in seen_spans:
+                    seen_spans.add((v_id, f_start, f_end))
+                    frame_conditions.append({
+                        "video_id": v_id,
+                        "frame_id": {"$gte": max(0, f_start - 25), "$lte": f_end + 25}
+                    })
+                    asr_text_map[(v_id, f_start)] = doc.get("text", "")
+
+            if not frame_conditions:
+                return []
+
+            try:
+                cursor = target_ocr_col.find(
+                    {"$or": frame_conditions},
+                    {"_id": 0}
+                ).limit(limit)
+                keyframe_docs = list(cursor)
+                for kf in keyframe_docs:
+                    v_id = str(kf.get("video_id", "")).strip()
+                    f_id = kf.get("frame_id", 0)
+                    for (span_vid, span_start), text_val in asr_text_map.items():
+                        if span_vid == v_id:
+                            kf["asr_text"] = text_val
+                            break
+                return keyframe_docs
+            except Exception as kf_err:
+                logger.error("Mapping ASR to keyframes failed: %s", kf_err)
+                return []
+
+        # 4. Fallback bộ nhớ (In-Memory)
+        return []
+
+    # ---------------------------------------------------------------------------
+    # 3. VIDEO-SCOPED HELPERS (Dùng cho bài toán TRAKE & Filter video_id)
+    # ---------------------------------------------------------------------------
+    def ocr_frame_ids_in_video(self, query: str, video_id: str, limit: int = 50) -> list[tuple[int, str]]:
+        """Lấy danh sách (frame_id, path) khớp chữ OCR trong một video cụ thể."""
+        if not query or not video_id:
+            return []
+        docs = self.search_ocr(query=query, limit=limit, video_id=video_id)
+        results = []
+        for d in docs:
+            f_id = d.get("frame_id")
+            path = d.get("path", "")
+            if f_id is not None:
+                results.append((int(f_id), str(path)))
+        return results
+
+    def asr_ranges_in_video(self, query: str, video_id: str, limit: int = 50) -> list[tuple[int, int]]:
+        """Lấy danh sách các dải frame (frame_start, frame_end) khớp lời thoại trong một video cụ thể."""
+        if not query or not video_id:
+            return []
+        asr_col = self.asr_collection if self.asr_collection is not None else (self.db["asr"] if self.db is not None else None)
+        if asr_col is None:
+            return []
+
+        clean_query = str(query).strip()
+        ranges: list[tuple[int, int]] = []
+
+        try:
+            # 1. Thử Atlas Search
+            try:
+                pipeline = [
+                    {"$search": {"index": "asr_search", "text": {"query": clean_query, "path": "text", "fuzzy": {"maxEdits": 1}}}},
+                    {"$match": {"video_id": str(video_id)}},
+                    {"$limit": limit},
+                    {"$project": {"_id": 0, "frame_start": 1, "frame_end": 1, "t_start": 1, "t_end": 1}}
+                ]
+                docs = list(asr_col.aggregate(pipeline))
+                for d in docs:
+                    f_start = d.get("frame_start") or int(d.get("t_start", 0) * 25)
+                    f_end = d.get("frame_end") or int(d.get("t_end", 0) * 25)
+                    ranges.append((int(f_start), int(f_end)))
+                if ranges:
+                    return ranges
+            except Exception:
+                pass
+
+            # 2. Regex fallback
+            cursor = asr_col.find(
+                {"video_id": str(video_id), "text": {"$regex": re.escape(clean_query), "$options": "i"}},
+                {"_id": 0, "frame_start": 1, "frame_end": 1, "t_start": 1, "t_end": 1}
+            ).limit(limit)
+            for d in cursor:
+                f_start = d.get("frame_start") or int(d.get("t_start", 0) * 25)
+                f_end = d.get("frame_end") or int(d.get("t_end", 0) * 25)
+                ranges.append((int(f_start), int(f_end)))
+            return ranges
+        except Exception as e:
+            logger.error("asr_ranges_in_video failed: %s", e)
+            return []
+
+    def keyframes_in_range(self, video_id: str, frame_start: int, frame_end: int, limit: int = 50) -> list[tuple[int, str]]:
+        """Lấy danh sách (frame_id, path) các keyframe nằm trong một khoảng frame [frame_start, frame_end]."""
+        if not video_id or self.collection is None:
+            return []
+        try:
+            cursor = self.collection.find(
+                {
+                    "$or": [{"video_id": str(video_id)}, {"L": str(video_id)}],
+                    "frame_id": {"$gte": frame_start, "$lte": frame_end}
+                },
+                {"_id": 0, "frame_id": 1, "path": 1}
+            ).sort("frame_id", ASCENDING).limit(limit)
+            return [(int(d["frame_id"]), str(d.get("path", ""))) for d in cursor if "frame_id" in d]
+        except Exception as e:
+            logger.error("keyframes_in_range failed: %s", e)
+            return []
+
+    # ---------------------------------------------------------------------------
+    # 4. BACKWARD-COMPATIBLE CRUD & GENERAL FUZZY SEARCH
+    # ---------------------------------------------------------------------------
     def upsert_frame(self, doc: dict[str, Any]) -> bool:
         """Thêm mới hoặc cập nhật thông tin metadata của một keyframe."""
         idx = doc.get("idx")
@@ -139,92 +502,6 @@ class MongoMetadataRepository:
                     v_ids.add(str(v))
             return sorted(list(v_ids))
 
-    def _search_asr_collection(self, asr_text: str, video_id: Optional[str] = None, k: int = 100) -> list[int]:
-        """Tìm kiếm mờ (Fuzzy Search) trên collection 'asr' của MongoDB Cloud và ánh xạ sang danh sách idx keyframe tương ứng."""
-        if not asr_text or not asr_text.strip() or self.db is None:
-            return []
-
-        clean_text = asr_text.strip()
-        tokens = [w.strip() for w in re.split(r'[\s,.;:!?\-+]+', clean_text) if len(w.strip()) >= 2]
-        if not tokens:
-            tokens = [clean_text]
-
-        try:
-            asr_col = self.db["asr"]
-            filter_query: dict[str, Any] = {}
-            if video_id and str(video_id).strip():
-                filter_query["video_id"] = str(video_id).strip()
-
-            # 1. Tìm kiếm đa từ khóa trên collection 'asr' (25.168 documents)
-            token_conditions = [{"text": {"$regex": re.escape(t), "$options": "i"}} for t in tokens[:8]]
-            if len(tokens) > 1:
-                search_query = {"$and": [filter_query, {"$or": token_conditions}]} if filter_query else {"$or": token_conditions}
-            else:
-                search_query = {"$and": [filter_query, token_conditions[0]]} if filter_query else token_conditions[0]
-
-            cursor = asr_col.find(
-                search_query,
-                {"_id": 0, "video_id": 1, "frame_start": 1, "frame_end": 1, "t_start": 1, "t_end": 1, "text": 1}
-            ).limit(200)
-            asr_docs = list(cursor)
-
-            if not asr_docs:
-                return []
-
-            # 2. Chấm điểm độ khớp từ khóa (Keyword Match Scoring)
-            def score_asr_doc(doc: dict[str, Any]) -> float:
-                doc_text = str(doc.get("text", "")).lower()
-                if clean_text.lower() in doc_text:
-                    return 10.0 + len(clean_text)
-                return sum(1.0 for t in tokens if t.lower() in doc_text)
-
-            asr_docs.sort(key=score_asr_doc, reverse=True)
-
-            # 3. Gom các khoảng frame của các đoạn ASR điểm cao nhất
-            frame_conditions = []
-            seen_spans = set()
-            for doc in asr_docs[:50]:
-                v_id = doc.get("video_id")
-                f_start = doc.get("frame_start", 0)
-                f_end = doc.get("frame_end", 0)
-                if not f_start and not f_end and "t_start" in doc:
-                    f_start = int(doc.get("t_start", 0) * 25)
-                    f_end = int(doc.get("t_end", 0) * 25)
-
-                if v_id and (v_id, f_start, f_end) not in seen_spans:
-                    seen_spans.add((v_id, f_start, f_end))
-                    frame_conditions.append({
-                        "video_id": v_id,
-                        "frame_id": {"$gte": max(0, f_start - 25), "$lte": f_end + 25}
-                    })
-
-            if not frame_conditions:
-                return []
-
-            # 4. Truy vấn lấy danh sách keyframe idx từ collection 'ocr' (chứa toàn bộ 317.961 keyframes)
-            target_col = self.collection if self.collection is not None else self.db["ocr"]
-            matched_indices = []
-            batch_size = 25
-            for i in range(0, len(frame_conditions), batch_size):
-                chunk = frame_conditions[i : i + batch_size]
-                f_cursor = target_col.find(
-                    {"$or": chunk},
-                    {"_id": 0, "idx": 1, "frame_id": 1, "video_id": 1}
-                ).limit(k * 2)
-                for f_doc in f_cursor:
-                    idx = f_doc.get("idx")
-                    if idx is not None and idx not in matched_indices:
-                        matched_indices.append(int(idx))
-                        if len(matched_indices) >= k:
-                            break
-                if len(matched_indices) >= k:
-                    break
-
-            return matched_indices[:k]
-        except Exception as e:
-            logger.error("ASR search on MongoDB failed: %s", e)
-            return []
-
     def fuzzy_search(
         self,
         detection: Optional[list[str]] = None,
@@ -235,179 +512,49 @@ class MongoMetadataRepository:
         video_id: Optional[str] = None,
         k: int = 100,
     ) -> list[int]:
-        """Tìm kiếm mờ (Fuzzy / Text Search) trên metadata OCR, ASR, Objects và Detection."""
-        if self.collection is None and not self._memory_store:
-            return []
+        """Tìm kiếm mờ (Fuzzy / Text Search) trên metadata OCR, ASR, Objects và Detection trả về mảng idx."""
+        matched_indices: list[int] = []
 
-        # 1. Nếu chỉ tìm ASR (Lời thoại) -> Sử dụng luồng ASR Fuzzy Search chuyên biệt
-        if asr_text and not text and not objects and not detection:
-            return self._search_asr_collection(asr_text=asr_text, video_id=video_id, k=k)
-
-        asr_frame_indices = []
+        # 1. Tìm ASR
         if asr_text:
-            asr_frame_indices = self._search_asr_collection(asr_text=asr_text, video_id=video_id, k=k)
+            asr_results = self.search_asr(query=asr_text, limit=k, video_id=video_id)
+            matched_indices.extend([doc["idx"] for doc in asr_results if "idx" in doc])
+            if not text and not objects and not detection:
+                return list(dict.fromkeys(matched_indices))[:k]
 
-        if self.collection is not None:
-            try:
-                pipeline = self._build_atlas_search_pipeline(
-                    detection=detection,
-                    objects=objects,
-                    operator=operator,
-                    text=text,
-                    asr_text=None,
-                    video_id=video_id,
-                    k=k,
-                )
-                results = list(self.collection.aggregate(pipeline))
-                if results:
-                    direct_indices = [res["idx"] for res in results if "idx" in res]
-                    combined = list(dict.fromkeys(asr_frame_indices + direct_indices))
-                    return combined[:k]
-            except Exception as e:
-                logger.debug("Atlas $search unavailable (%s). Using Regex fallback.", e)
+        # 2. Tìm OCR Text
+        if text:
+            ocr_results = self.search_ocr(query=text, limit=k, video_id=video_id)
+            matched_indices.extend([doc["idx"] for doc in ocr_results if "idx" in doc])
 
+        # 3. Tìm Objects / Detection (nếu có)
+        if (objects or detection) and self.collection is not None:
             try:
-                mongo_query = self._build_standard_mongo_query(
-                    detection=detection,
-                    objects=objects,
-                    operator=operator,
-                    text=text,
-                    asr_text=None,
-                    video_id=video_id,
-                )
-                direct_indices = []
-                if mongo_query:
-                    cursor = self.collection.find(mongo_query, {"_id": 0, "idx": 1}).limit(k)
-                    direct_indices = [doc["idx"] for doc in cursor if "idx" in doc]
-                combined = list(dict.fromkeys(asr_frame_indices + direct_indices))
-                return combined[:k]
+                conds = []
+                if video_id:
+                    conds.append({"$or": [{"video_id": str(video_id)}, {"L": str(video_id)}]})
+                if objects:
+                    obj_conds = [{"objects": {"$regex": re.escape(o), "$options": "i"}} for o in objects]
+                    conds.append({"$and": obj_conds} if operator == "AND" else {"$or": obj_conds})
+                if detection:
+                    det_conds = [{"detection": {"$regex": re.escape(d), "$options": "i"}} for d in detection]
+                    conds.append({"$and": det_conds} if operator == "AND" else {"$or": det_conds})
+                
+                query_obj = {"$and": conds} if len(conds) > 1 else (conds[0] if conds else {})
+                cursor = self.collection.find(query_obj, {"_id": 0, "idx": 1}).limit(k)
+                matched_indices.extend([d["idx"] for d in cursor if "idx" in d])
             except Exception as e:
-                logger.error("Standard mongo query failed: %s", e)
-                return asr_frame_indices[:k]
-        else:
-            matched_indices = []
+                logger.error("Objects/detection search failed: %s", e)
+
+        # Fallback in-memory
+        if not matched_indices and not self.collection:
             for idx, doc in self._memory_store.items():
                 if self._match_in_memory(doc, detection, objects, operator, text, asr_text, video_id):
                     matched_indices.append(idx)
                     if len(matched_indices) >= k:
                         break
-            return matched_indices
 
-    def _build_atlas_search_pipeline(
-        self,
-        detection: Optional[list[str]],
-        objects: Optional[list[str]],
-        operator: str,
-        text: Optional[str],
-        asr_text: Optional[str],
-        video_id: Optional[str],
-        k: int,
-    ) -> list[dict[str, Any]]:
-        """Xây dựng pipeline tổng hợp cho MongoDB Atlas Search ($search)."""
-        ob_query = []
-        if objects:
-            for obj in objects:
-                ob_query.append({
-                    "text": {
-                        "query": obj,
-                        "path": "objects",
-                        "fuzzy": {"maxEdits": 1, "prefixLength": 2}
-                    }
-                })
-
-        od_query = []
-        if detection:
-            for bb in detection:
-                od_query.append({
-                    "text": {
-                        "query": bb,
-                        "path": "detection",
-                        "fuzzy": {"maxEdits": 1, "prefixLength": 2}
-                    }
-                })
-
-        must_clauses = []
-        if ob_query:
-            must_clauses.append({"compound": {"must": ob_query}})
-        if od_query:
-            od_clause = {"compound": {"must": od_query}} if operator == "AND" else {"compound": {"should": od_query}}
-            must_clauses.append(od_clause)
-
-        if text:
-            must_clauses.append({
-                "text": {
-                    "query": text,
-                    "path": ["ocr_text", "text", "text_description"],
-                    "fuzzy": {"maxEdits": 1, "prefixLength": 2}
-                }
-            })
-
-        if asr_text:
-            must_clauses.append({
-                "text": {
-                    "query": asr_text,
-                    "path": "asr_text",
-                    "fuzzy": {"maxEdits": 1, "prefixLength": 2}
-                }
-            })
-
-        if not must_clauses:
-            return []
-
-        pipeline = [
-            {"$search": {"index": "default", "compound": {"must": must_clauses}}},
-        ]
-
-        if video_id:
-            pipeline.append({"$match": {"$or": [{"video_id": video_id}, {"L": video_id}]}})
-
-        pipeline.extend([
-            {"$limit": k},
-            {"$project": {"_id": 0, "idx": 1}}
-        ])
-        return pipeline
-
-    def _build_standard_mongo_query(
-        self,
-        detection: Optional[list[str]],
-        objects: Optional[list[str]],
-        operator: str,
-        text: Optional[str],
-        asr_text: Optional[str],
-        video_id: Optional[str],
-    ) -> dict[str, Any]:
-        """Xây dựng câu truy vấn MongoDB tiêu chuẩn sử dụng biểu thức chính quy (Regex)."""
-        conditions = []
-
-        if video_id:
-            conditions.append({"$or": [{"video_id": video_id}, {"L": video_id}]})
-
-        if objects:
-            obj_conds = [{"objects": {"$regex": re.escape(o), "$options": "i"}} for o in objects]
-            conditions.append({"$and": obj_conds} if operator == "AND" else {"$or": obj_conds})
-
-        if detection:
-            det_conds = [{"detection": {"$regex": re.escape(d), "$options": "i"}} for d in detection]
-            conditions.append({"$and": det_conds} if operator == "AND" else {"$or": det_conds})
-
-        if text:
-            pattern = re.escape(text)
-            conditions.append({
-                "$or": [
-                    {"ocr_text": {"$regex": pattern, "$options": "i"}},
-                    {"text": {"$regex": pattern, "$options": "i"}},
-                    {"text_description": {"$regex": pattern, "$options": "i"}},
-                ]
-            })
-
-        if asr_text:
-            pattern = re.escape(asr_text)
-            conditions.append({"asr_text": {"$regex": pattern, "$options": "i"}})
-
-        if not conditions:
-            return {}
-
-        return {"$and": conditions} if len(conditions) > 1 else conditions[0]
+        return list(dict.fromkeys(matched_indices))[:k]
 
     def _match_in_memory(self, doc, detection, objects, operator, text, asr_text, video_id):
         """Khớp dữ liệu bộ nhớ cục bộ khi không có kết nối cơ sở dữ liệu."""

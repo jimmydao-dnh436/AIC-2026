@@ -271,15 +271,21 @@ async def qa_answer(
     request: Request,
     qa_service: QAAnsweringService = Depends(Provide[Container.qa_answering_service]),
 ) -> dict:
-    """Tự động suy luận và trích xuất câu trả lời ngắn kèm bằng chứng cho bài toán Video QA."""
+    """Truy xuất Top-K khung hình bằng chứng cho bài toán Video QA (người dùng tự trả lời)."""
     data = await request.json() or {}
     question = data.get("question") or data.get("query") or data.get("query_text") or ""
     video_id = data.get("video_id") or data.get("video_id_filter")
-    top_k = int(data.get("top_k", 10))
+    ocr_query = data.get("ocr_query") or data.get("ocr_filter") or data.get("text")
+    asr_query = data.get("asr_query") or data.get("audio_query") or data.get("asr_text")
+    model_name = data.get("model", "beit3")
+    top_k = int(data.get("top_k") or data.get("k") or 20)
 
     result = qa_service.answer_question(
         question=question,
         video_id_filter=video_id,
+        ocr_query=ocr_query,
+        asr_query=asr_query,
+        model_name=model_name,
         top_k=top_k,
     )
 
@@ -321,17 +327,21 @@ async def trake_align(
                     event_descriptions.append(data.get(k))
 
         overall_description = data.get("overall_description") or data.get("query_text")
+        ocr_query = data.get("ocr_query") or data.get("ocr_filter") or data.get("text")
+        asr_query = data.get("asr_query") or data.get("audio_query") or data.get("asr_text")
         top_k_videos = int(data.get("top_k_videos", 8))
         max_submissions = int(data.get("max_submissions", 100))
 
         logger.info(
-            "TRAKE align: %d events, overall=%r, top_k_videos=%d",
-            len(event_descriptions), (overall_description or '')[:80], top_k_videos
+            "TRAKE align: %d events, overall=%r, ocr=%r, asr=%r, top_k_videos=%d",
+            len(event_descriptions), (overall_description or '')[:80], ocr_query, asr_query, top_k_videos
         )
 
         result = trake_service.process_trake(
             event_descriptions=event_descriptions,
             overall_description=overall_description,
+            ocr_query=ocr_query,
+            asr_query=asr_query,
             top_k_videos=top_k_videos,
             max_submissions=max_submissions,
         )

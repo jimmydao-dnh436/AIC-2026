@@ -77,15 +77,14 @@ class HybridSearchService:
             # Luồng 1: Hình ảnh (Visual Vector)
             topk_visual = []
             if query1 and str(query1).strip():
-                # Tự động kích hoạt AI Visual Augmentation khi câu truy vấn có tính chất mô tả (> 3 từ) hoặc được yêu cầu
-                should_augment = augment or (len(str(query1).strip().split()) > 3)
+                # Tìm kiếm trực tiếp thuần Query Embedding trên Qdrant (không qua LLM)
                 topk_visual, score_dict = self._retrieve_temporal_with_scores(
                     query1=str(query1).strip(),
                     query2=query2,
                     query3=query3,
                     k=k,
                     model_name=model_name,
-                    augment=should_augment,
+                    augment=bool(augment),
                     video_id=video_id,
                     language=language,
                 )

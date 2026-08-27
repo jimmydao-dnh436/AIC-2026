@@ -30,8 +30,7 @@ def test_reranking_service_kis() -> None:
 
 def test_ocr_search_service() -> None:
     mock_mongo = MagicMock()
-    mock_mongo.fuzzy_search.return_value = [1001, 1002]
-    mock_mongo.get_by_indices.return_value = [
+    mock_mongo.search_ocr.return_value = [
         {"idx": 1001, "video_id": "L21_V001", "frame_id": 50, "ocr_text": "HOP BAO"},
         {"idx": 1002, "video_id": "L21_V001", "frame_id": 60, "ocr_text": "HOP BAO 2"},
     ]
@@ -39,18 +38,19 @@ def test_ocr_search_service() -> None:
     results = svc.search(ocr_query="HOP BAO", k=10)
     assert len(results) == 2
     assert results[0]["idx"] == 1001
+    mock_mongo.search_ocr.assert_called_once_with(query="HOP BAO", limit=10, video_id=None)
 
 
 def test_asr_search_service() -> None:
     mock_mongo = MagicMock()
-    mock_mongo.fuzzy_search.return_value = [2001]
-    mock_mongo.get_by_indices.return_value = [
+    mock_mongo.search_asr.return_value = [
         {"idx": 2001, "video_id": "L22_V001", "frame_id": 300, "asr_text": "nong nghiep"}
     ]
     svc = ASRSearchService(mongo_repo=mock_mongo)
     results = svc.search(asr_query="nong nghiep", k=10)
     assert len(results) == 1
     assert results[0]["idx"] == 2001
+    mock_mongo.search_asr.assert_called_once_with(query="nong nghiep", limit=10, video_id=None)
 
 
 def test_similar_search_service() -> None:

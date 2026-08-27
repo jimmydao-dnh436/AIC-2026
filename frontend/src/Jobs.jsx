@@ -81,18 +81,26 @@ export default function Jobs() {
   const [kisLoading,     setKisLoading]     = useState(false)
   const [kisAdvanced,    setKisAdvanced]    = useState(false)
 
-  // ── Tab 2: QA Independent State ────────────────────────────────────────────
+  // ── Tab 2: QA Independent State (Pure Evidence Retrieval + User Answer) ────
   const [qaQuery,        setQaQuery]        = useState('')
+  const [qaOcrQuery,     setQaOcrQuery]     = useState('')
+  const [qaAsrQuery,     setQaAsrQuery]     = useState('')
   const [qaVideoFilter,  setQaVideoFilter]  = useState('')
+  const [qaUserAnswer,   setQaUserAnswer]   = useState('')
+  const [qaAnswers,      setQaAnswers]      = useState({})
   const [qaResult,       setQaResult]       = useState(null)
   const [qaResults,      setQaResults]      = useState([])
   const [qaLoading,      setQaLoading]      = useState(false)
+  const [qaAdvanced,     setQaAdvanced]     = useState(false)
 
-  // ── Tab 3: TRAKE Independent State ─────────────────────────────────────────
+  // ── Tab 3: TRAKE Independent State (Alignment + Full Span Keyframes) ───────
   const [trakeQuery,     setTrakeQuery]     = useState('')
+  const [trakeOcrQuery,  setTrakeOcrQuery]  = useState('')
+  const [trakeAsrQuery,  setTrakeAsrQuery]  = useState('')
   const [trakeResult,    setTrakeResult]    = useState(null)
   const [trakeResults,   setTrakeResults]   = useState([])
   const [trakeLoading,   setTrakeLoading]   = useState(false)
+  const [trakeAdvanced,  setTrakeAdvanced]  = useState(false)
   const [showPortfolio,  setShowPortfolio]  = useState(false)
   const [trakeParsed,    setTrakeParsed]    = useState(null)  // { overall, events[] }
 
@@ -230,23 +238,26 @@ export default function Jobs() {
 
   // ── Do Search for QA ───────────────────────────────────────────────────────
   const doQaSearch = useCallback(async () => {
-    if (!qaQuery.trim()) {
-      message.warning('Vui long nhap cau hoi Video Q&A de tim kiem va suy luan dap an!')
+    if (!qaQuery.trim() && !qaOcrQuery.trim() && !qaAsrQuery.trim()) {
+      message.warning('Vui long nhap cau hoi Video Q&A hoac tu khoa OCR/ASR de tim kiem khung hinh bang chung!')
       return
     }
     setQaLoading(true)
     try {
       const resp = await answerQA({
         question: qaQuery.trim(),
+        ocr_query: qaOcrQuery.trim() || undefined,
+        asr_query: qaAsrQuery.trim() || undefined,
         video_id_filter: qaVideoFilter || undefined,
         top_k: Number(topK) || 20,
+        model: model,
       })
       const qaData = resp.data || {}
       if (qaData.ok === false) {
         message.warning(qaData.error || 'Khong tim thay du lieu phu hop de tra loi.')
       } else {
         setQaResult(qaData)
-        message.success('Da tim thay dap an va khung hinh bang chung!')
+        message.success(`Da tim thay ${qaData.candidate_frames?.length || 0} khung hinh bang chung!`)
       }
       const raw = qaData.candidate_frames ?? qaData.results ?? []
       const norm = raw.map(normalizeResult).filter(Boolean)
@@ -256,7 +267,7 @@ export default function Jobs() {
     } finally {
       setQaLoading(false)
     }
-  }, [qaQuery, qaVideoFilter, topK])
+  }, [qaQuery, qaOcrQuery, qaAsrQuery, qaVideoFilter, topK, model])
 
   // ── Parse TRAKE Query — nhận diện format BTC: overall + E1/E2/E3/E4 ────────
   const parseTrakeQuery = useCallback((rawText) => {
@@ -314,8 +325,11 @@ export default function Jobs() {
       const resp = await alignTRAKE({
         event_descriptions: parsed.events,
         overall_description: parsed.overall || undefined,
+        ocr_query: trakeOcrQuery.trim() || undefined,
+        asr_query: trakeAsrQuery.trim() || undefined,
         top_k_videos: 8,
         max_submissions: 100,
+        model: model,
       })
       const trakeData = resp.data || {}
       if (trakeData.ok === false) {
@@ -333,19 +347,19 @@ export default function Jobs() {
     } finally {
       setTrakeLoading(false)
     }
-  }, [trakeQuery, parseTrakeQuery])
+  }, [trakeQuery, trakeOcrQuery, trakeAsrQuery, parseTrakeQuery, model])
 
   // ── Copy to Clipboard + Append to Notepad ─────────────────────────────────
   const copyClipboardByTask = (item) => {
     let text = ''
     if (taskType === 'qa') {
-      const ans = qaResult?.answer || item.answer || 'Chua co dap an'
-      text = `${item.video_id},${item.frame_id},"${ans}"`
+      const ans = qaAnswers[item.point_id] !== undefined ? qaAnswers[item.point_id] : (qaUserAnswer || item.answer || '')
+      text = `${item.video_id}, ${item.frame_id}, "${ans.trim()}"`
     } else if (taskType === 'trake') {
-      text = trakeResult?.submission?.submission_code || `${item.video_id},${item.frame_id}`
+      text = trakeResult?.submission?.submission_code || `${item.video_id}, ${item.frame_id}`
     } else {
       // Default KIS
-      text = `${item.video_id},${item.frame_id}`
+      text = `${item.video_id}, ${item.frame_id}`
     }
     navigator.clipboard.writeText(text)
     notepadAppend(text)
@@ -406,10 +420,24 @@ export default function Jobs() {
             </span>
           </div>
 
-          {/* QA Mode Dedicated Answer Badge */}
+          {/* QA Mode Dedicated Answer Input */}
           {taskType === 'qa' && (
-            <div style={{ background: '#e6f4ff', color: '#0958d9', padding: '6px 10px', borderRadius: '6px', fontSize: '13px', fontWeight: 'bold', marginTop: '6px', border: '1px solid #91caff' }}>
-              Result: <span style={{ color: '#1677ff' }}>{item.answer || qaResult?.answer || 'Chua co dap an'}</span>
+            <div style={{ marginTop: '8px', background: '#f0f5ff', padding: '6px 8px', borderRadius: '6px', border: '1px solid #adc6ff' }}>
+              <div style={{ fontSize: '12px', fontWeight: 'bold', color: '#1677ff', marginBottom: '4px' }}>
+                Đáp án cho khung hình này:
+              </div>
+              <input
+                style={{ width: '100%', height: '28px', padding: '0 8px', fontSize: '12.5px', borderRadius: '4px', border: '1px solid #d9d9d9', outline: 'none' }}
+                placeholder="Nhập câu trả lời (ví dụ: con mèo, 15:00...)"
+                value={qaAnswers[item.point_id] !== undefined ? qaAnswers[item.point_id] : qaUserAnswer}
+                onChange={e => {
+                  const val = e.target.value
+                  setQaAnswers(prev => ({ ...prev, [item.point_id]: val }))
+                }}
+                onKeyDown={e => {
+                  if (e.key === 'Enter') copyClipboardByTask(item)
+                }}
+              />
             </div>
           )}
 
@@ -446,7 +474,22 @@ export default function Jobs() {
               <button
                 className={styles.cardBtn}
                 style={{ flex: 0.8, background: '#fff', color: '#1677ff', border: '1px solid #91caff', height: '32px', fontWeight: 'bold' }}
-                onClick={() => setYtUrl({ url: item.video_url, start: Math.max(0, (item.frame_stamp || 0) - 2) })}
+                onClick={() => setYtUrl({
+                  url: item.video_url,
+                  start: Math.max(0, (item.frame_stamp || 0) - 2),
+                  video_id: item.video_id,
+                  frame_id: item.frame_id,
+                  fps: item.fps,
+                  frame_stamp: item.frame_stamp,
+                  ocr_text: item.ocr_text,
+                  asr_text: item.asr_text,
+                  answer: qaAnswers[item.point_id] !== undefined ? qaAnswers[item.point_id] : (qaUserAnswer || item.answer || ''),
+                  onCopy: (code) => {
+                    navigator.clipboard.writeText(code)
+                    notepadAppend(code)
+                    message.success(`✅ Đã copy + thêm vào Notepad: ${code}`)
+                  }
+                })}
               >
                 Play
               </button>
@@ -455,14 +498,16 @@ export default function Jobs() {
               className={styles.cardBtn}
               style={{ flex: 1, background: '#1677ff', color: '#fff', border: 'none', height: '32px', fontWeight: 'bold' }}
               onClick={() => {
+                const ans = qaAnswers[item.point_id] !== undefined ? qaAnswers[item.point_id] : (qaUserAnswer || item.answer || '')
                 setAnsInf({
                   type: taskType,
                   item: item,
                   video_id: item.video_id,
                   frame_id: item.frame_id,
                   fps: item.fps,
+                  answer: ans,
                   submission_code: taskType === 'qa'
-                    ? `${item.video_id}, ${item.frame_id}, "${qaResult?.answer || ''}"`
+                    ? `${item.video_id}, ${item.frame_id}, "${ans.trim()}"`
                     : `${item.video_id}, ${item.frame_id}`
                 })
                 setAnsOpen(true)
@@ -776,13 +821,13 @@ export default function Jobs() {
             <div className={styles.searchInputs}>
               <div className={styles.inputRow}>
                 <div className={styles.inputLabel}>
-                  Cau hoi Video Q&A (Video Question Answering):
+                  Câu hỏi Video Q&A (Video Question Answering — Truy xuất Bằng chứng):
                 </div>
                 <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
                   <input
                     className={styles.searchBar}
                     style={{ flex: 1, height: '44px', padding: '0 16px', fontSize: '14.5px', borderRadius: '8px', border: '1.5px solid #1677ff' }}
-                    placeholder="Nhap cau hoi Video Q&A (vi du: Doan video ve mot chuong trinh tu thien cua cau lac bo FANA...)..."
+                    placeholder="Nhập câu hỏi Video Q&A để truy xuất Top-K khung hình bằng chứng..."
                     value={qaQuery}
                     onChange={e => setQaQuery(e.target.value)}
                     onKeyDown={e => { if (e.key === 'Enter') doQaSearch() }}
@@ -794,28 +839,88 @@ export default function Jobs() {
                     onClick={doQaSearch}
                     disabled={qaLoading}
                   >
-                    {qaLoading ? <Spin size="small" /> : 'Search'}
+                    {qaLoading ? <Spin size="small" /> : 'Search QA'}
                   </button>
                   <button
                     className={styles.btnSecondary}
                     style={{ height: '44px', padding: '0 18px' }}
-                    onClick={() => { setQaQuery(''); setQaVideoFilter(''); setQaResult(null); setQaResults([]); }}
+                    onClick={() => { setQaQuery(''); setQaOcrQuery(''); setQaAsrQuery(''); setQaVideoFilter(''); setQaUserAnswer(''); setQaResult(null); setQaResults([]); }}
                   >
                     Reset
                   </button>
                 </div>
               </div>
+
+              {/* Supplementary QA Filters (OCR / ASR / Answer / Video ID) */}
+              <div style={{ marginTop: '8px' }}>
+                <button
+                  type="button"
+                  style={{ background: 'none', border: 'none', color: '#1677ff', cursor: 'pointer', fontSize: '13px', padding: 0 }}
+                  onClick={() => setQaAdvanced(!qaAdvanced)}
+                >
+                  {qaAdvanced ? 'Thu gọn thông tin bổ trợ' : 'Thêm thông tin bổ trợ (OCR / Lời thoại ASR / Đáp án chung / Lọc Video)'}
+                </button>
+
+                {qaAdvanced && (
+                  <div className={styles.advancedGrid} style={{ marginTop: '12px' }}>
+                    <div className={styles.advField}>
+                      <span className={styles.advLabel}>Từ khóa OCR (chữ trên hình):</span>
+                      <input
+                        className={styles.advInput}
+                        placeholder="ví dụ: BIỂN BÁO, TÊN QUÁN..."
+                        value={qaOcrQuery}
+                        onChange={e => setQaOcrQuery(e.target.value)}
+                        onKeyDown={e => { if (e.key === 'Enter') doQaSearch() }}
+                      />
+                    </div>
+                    <div className={styles.advField}>
+                      <span className={styles.advLabel}>Từ khóa ASR (lời thoại video):</span>
+                      <input
+                        className={styles.advInput}
+                        placeholder="ví dụ: giới thiệu, nấu canh, số tiền..."
+                        value={qaAsrQuery}
+                        onChange={e => setQaAsrQuery(e.target.value)}
+                        onKeyDown={e => { if (e.key === 'Enter') doQaSearch() }}
+                      />
+                    </div>
+                    <div className={styles.advField}>
+                      <span className={styles.advLabel}>Đáp án của bạn (áp dụng khi copy):</span>
+                      <input
+                        className={styles.advInput}
+                        placeholder="ví dụ: con mèo, 15:00, Hà Nội..."
+                        value={qaUserAnswer}
+                        onChange={e => setQaUserAnswer(e.target.value)}
+                      />
+                    </div>
+                    <div className={styles.advField}>
+                      <span className={styles.advLabel}>Lọc theo Video ID:</span>
+                      <Select
+                        allowClear
+                        showSearch
+                        placeholder="Tất cả video"
+                        style={{ width: '100%' }}
+                        value={qaVideoFilter || undefined}
+                        onChange={val => setQaVideoFilter(val ?? '')}
+                      >
+                        {videoIds.map(v => (
+                          <Option key={v} value={v}>{v}</Option>
+                        ))}
+                      </Select>
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         )}
 
-        {/* ── TAB 3: TRAKE SEARCH PANEL (TEXTAREA XUONG DONG) ── */}
+        {/* ── TAB 3: TRAKE SEARCH PANEL ── */}
         {taskType === 'trake' && (
           <div className={styles.searchPanel}>
             <div className={styles.searchInputs}>
               <div className={styles.inputRow}>
                 <div className={styles.inputLabel}>
-                  Chuoi cac su kien tuan tu TRAKE (moi su kien 1 dong bang phim Enter hoac ngan cach boi dau #):
+                  Chuỗi các sự kiện tuần tự TRAKE (mỗi sự kiện 1 dòng bằng phím Enter hoặc phân cách bởi E1:, E2:...):
                 </div>
                 <div style={{ display: 'flex', gap: '10px', alignItems: 'flex-start' }}>
                   <textarea
@@ -824,7 +929,7 @@ export default function Jobs() {
                     style={{
                       flex: 1,
                       minHeight: '72px',
-                       padding: '10px 14px',
+                      padding: '10px 14px',
                       fontSize: '14.5px',
                       borderRadius: '8px',
                       border: '1.5px solid #1677ff',
@@ -839,10 +944,7 @@ export default function Jobs() {
                       'Ctrl+Enter để tìm kiếm'
                     }
                     value={trakeQuery}
-                    onChange={e => {
-                      setTrakeQuery(e.target.value)
-                      // Live parse preview (không set trakeParsed để tránh re-render nặng)
-                    }}
+                    onChange={e => setTrakeQuery(e.target.value)}
                     onKeyDown={e => {
                       if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
                         e.preventDefault()
@@ -857,19 +959,55 @@ export default function Jobs() {
                     onClick={doTrakeSearch}
                     disabled={trakeLoading}
                   >
-                    {trakeLoading ? <Spin size="small" /> : 'Search'}
+                    {trakeLoading ? <Spin size="small" /> : 'Search TRAKE'}
                   </button>
                   <button
                     className={styles.btnSecondary}
                     style={{ height: '72px', padding: '0 18px' }}
-                    onClick={() => { setTrakeQuery(''); setTrakeResult(null); setTrakeResults([]); setTrakeParsed(null); }}
+                    onClick={() => { setTrakeQuery(''); setTrakeOcrQuery(''); setTrakeAsrQuery(''); setTrakeResult(null); setTrakeResults([]); setTrakeParsed(null); }}
                   >
                     Reset
                   </button>
                 </div>
               </div>
 
-              {/* ── Parse Preview Panel (hiển thị sau khi Search) ── */}
+              {/* Supplementary TRAKE Filters (OCR / ASR) */}
+              <div style={{ marginTop: '8px' }}>
+                <button
+                  type="button"
+                  style={{ background: 'none', border: 'none', color: '#1677ff', cursor: 'pointer', fontSize: '13px', padding: 0 }}
+                  onClick={() => setTrakeAdvanced(!trakeAdvanced)}
+                >
+                  {trakeAdvanced ? 'Thu gọn thông tin bổ trợ' : 'Thêm thông tin bổ trợ (OCR Text / Lời thoại ASR)'}
+                </button>
+
+                {trakeAdvanced && (
+                  <div className={styles.advancedGrid} style={{ marginTop: '12px' }}>
+                    <div className={styles.advField}>
+                      <span className={styles.advLabel}>Từ khóa OCR (chữ trên hình):</span>
+                      <input
+                        className={styles.advInput}
+                        placeholder="ví dụ: TIÊU ĐỀ BẢN TIN, ĐỊA DANH..."
+                        value={trakeOcrQuery}
+                        onChange={e => setTrakeOcrQuery(e.target.value)}
+                        onKeyDown={e => { if (e.key === 'Enter') doTrakeSearch() }}
+                      />
+                    </div>
+                    <div className={styles.advField}>
+                      <span className={styles.advLabel}>Từ khóa ASR (lời thoại video):</span>
+                      <input
+                        className={styles.advInput}
+                        placeholder="ví dụ: bắt đầu, tiếp theo, kết thúc..."
+                        value={trakeAsrQuery}
+                        onChange={e => setTrakeAsrQuery(e.target.value)}
+                        onKeyDown={e => { if (e.key === 'Enter') doTrakeSearch() }}
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* ── Parse Preview Panel ── */}
               {trakeParsed && trakeParsed.events.length > 0 && (
                 <div style={{
                   marginTop: '10px',
@@ -880,7 +1018,7 @@ export default function Jobs() {
                   fontSize: '13px'
                 }}>
                   <div style={{ fontWeight: 'bold', color: '#389e0d', marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <span>✓ Da phan tich thanh cong: {trakeParsed.events.length} su kien</span>
+                    <span>✓ Đã phân tích thành công: {trakeParsed.events.length} sự kiện</span>
                     {trakeParsed.overall && (
                       <Tag color="green" style={{ fontWeight: 'normal', fontSize: '12px' }}>+ Overall Description</Tag>
                     )}
@@ -1124,7 +1262,21 @@ export default function Jobs() {
                       {ev.video_url && (
                         <button
                           style={{ flex: 1, padding: '4px 0', fontSize: '11.5px', background: '#1677ff', color: '#fff', border: 'none', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold' }}
-                          onClick={() => setYtUrl({ url: ev.video_url, start: Math.max(0, ev.frame_stamp - 2) })}
+                          onClick={() => setYtUrl({
+                            url: ev.video_url,
+                            start: Math.max(0, (ev.frame_stamp || 0) - 2),
+                            video_id: ev.video_id,
+                            frame_id: ev.frame_id,
+                            fps: ev.fps,
+                            frame_stamp: ev.frame_stamp,
+                            ocr_text: ev.ocr_text,
+                            asr_text: ev.asr_text,
+                            onCopy: (code) => {
+                              navigator.clipboard.writeText(code)
+                              notepadAppend(code)
+                              message.success(`✅ Đã copy + thêm vào Notepad: ${code}`)
+                            }
+                          })}
                         >
                           Play Video
                         </button>
@@ -1143,6 +1295,146 @@ export default function Jobs() {
                 )
               })}
             </div>
+
+            {/* ── TOÀN DẢI DÒNG THỜI GIAN SỰ KIỆN: [E1 - 15 frames ... EN + 15 frames] (KÈM TOÀN BỘ KEYFRAMES Ở KHOẢNG GIỮA) ── */}
+            {trakeResult.span_keyframes && trakeResult.span_keyframes.length > 0 && (
+              <div style={{
+                marginTop: '20px',
+                background: '#fcfcfc',
+                border: '1.5px solid #d9e8ff',
+                borderRadius: '10px',
+                padding: '16px',
+                boxShadow: 'inset 0 1px 4px rgba(0,0,0,0.02)'
+              }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px', flexWrap: 'wrap', gap: '8px' }}>
+                  <div style={{ fontSize: '14.5px', fontWeight: 'bold', color: '#0958d9', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <span>🎞️ Dòng thời gian toàn cảnh: [E1 - 15 frames ... EN + 15 frames]</span>
+                    <span style={{ fontSize: '13px', fontWeight: 'normal', color: '#595959' }}>
+                      (Tổng cộng <strong>{trakeResult.span_keyframes.length}</strong> keyframes liên tục trong video {trakeResult.submission?.video_id})
+                    </span>
+                  </div>
+                  <Tag color="geekblue" style={{ fontWeight: 'bold' }}>Bao gồm 100% Keyframes ở giữa các Events</Tag>
+                </div>
+
+                <div style={{
+                  display: 'flex',
+                  gap: '12px',
+                  overflowX: 'auto',
+                  paddingBottom: '12px',
+                  paddingTop: '4px'
+                }}>
+                  {trakeResult.span_keyframes.map((kf, kIdx) => {
+                    const kImgUrl = makeImageUrl(kf)
+                    const isAnchor = kf.is_event_anchor
+                    return (
+                      <div
+                        key={kIdx}
+                        style={{
+                          minWidth: '160px',
+                          maxWidth: '160px',
+                          background: '#ffffff',
+                          border: isAnchor ? '2px solid #52c41a' : '1px solid #e8e8e8',
+                          borderRadius: '8px',
+                          overflow: 'hidden',
+                          flexShrink: 0,
+                          boxShadow: isAnchor ? '0 0 10px rgba(82, 196, 26, 0.35)' : 'none',
+                          transition: 'transform 0.15s'
+                        }}
+                      >
+                        <div style={{ height: '95px', background: '#000000', position: 'relative' }}>
+                          {kImgUrl ? (
+                            <img
+                              src={kImgUrl}
+                              alt=""
+                              style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                              onError={e => { e.currentTarget.style.display = 'none' }}
+                            />
+                          ) : (
+                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', color: '#fff', fontSize: '11px' }}>
+                              Frame #{kf.frame_id}
+                            </div>
+                          )}
+                          <span style={{
+                            position: 'absolute',
+                            bottom: '3px',
+                            right: '3px',
+                            background: 'rgba(0,0,0,0.75)',
+                            color: '#ffffff',
+                            fontSize: '10px',
+                            padding: '1px 5px',
+                            borderRadius: '3px'
+                          }}>
+                            {formatTime(kf.frame_stamp)}
+                          </span>
+                          {isAnchor && (
+                            <span style={{
+                              position: 'absolute',
+                              top: '3px',
+                              left: '3px',
+                              background: '#52c41a',
+                              color: '#ffffff',
+                              fontSize: '10px',
+                              fontWeight: 'bold',
+                              padding: '1px 6px',
+                              borderRadius: '3px'
+                            }}>
+                              EVENT
+                            </span>
+                          )}
+                        </div>
+
+                        <div style={{ padding: '6px 8px', fontSize: '11.5px' }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                            <span style={{ fontWeight: 'bold', color: '#1677ff' }}>#{kf.frame_id}</span>
+                            <span style={{ color: '#8c8c8c', fontSize: '10.5px' }}>{kf.frame_stamp}s</span>
+                          </div>
+                          {kf.ocr_text && (
+                            <div style={{ fontSize: '10.5px', color: '#0958d9', marginTop: '3px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={kf.ocr_text}>
+                              OCR: {kf.ocr_text}
+                            </div>
+                          )}
+
+                          <div style={{ display: 'flex', gap: '4px', marginTop: '6px' }}>
+                            {kf.video_url && (
+                              <button
+                                style={{ flex: 1, padding: '3px 0', fontSize: '10.5px', background: '#1677ff', color: '#ffffff', border: 'none', borderRadius: '3px', cursor: 'pointer', fontWeight: 'bold' }}
+                                onClick={() => setYtUrl({
+                                  url: kf.video_url,
+                                  start: Math.max(0, (kf.frame_stamp || 0) - 2),
+                                  video_id: kf.video_id,
+                                  frame_id: kf.frame_id,
+                                  fps: kf.fps,
+                                  frame_stamp: kf.frame_stamp,
+                                  ocr_text: kf.ocr_text,
+                                  onCopy: (code) => {
+                                    navigator.clipboard.writeText(code)
+                                    notepadAppend(code)
+                                    message.success(`✅ Đã copy + thêm vào Notepad: ${code}`)
+                                  }
+                                })}
+                              >
+                                Play
+                              </button>
+                            )}
+                            <button
+                              style={{ flex: 1, padding: '3px 0', fontSize: '10.5px', background: '#52c41a', color: '#ffffff', border: 'none', borderRadius: '3px', cursor: 'pointer', fontWeight: 'bold' }}
+                              onClick={() => {
+                                const code = `${kf.video_id}, ${kf.frame_id}`
+                                navigator.clipboard.writeText(code)
+                                notepadAppend(code)
+                                message.success(`✅ Đã copy + thêm vào Notepad: ${code}`)
+                              }}
+                            >
+                              Copy
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
 
             {/* Collapsible 100 Variations Portfolio Table */}
             {showPortfolio && trakeResult.submission?.all_submissions && (
@@ -1286,6 +1578,14 @@ export default function Jobs() {
         <YoutubePlayer
           url={typeof ytUrl === 'string' ? ytUrl : ytUrl.url}
           start={typeof ytUrl === 'object' ? ytUrl.start : 0}
+          video_id={typeof ytUrl === 'object' ? ytUrl.video_id : ''}
+          frame_id={typeof ytUrl === 'object' ? ytUrl.frame_id : ''}
+          fps={typeof ytUrl === 'object' ? ytUrl.fps : 25}
+          frame_stamp={typeof ytUrl === 'object' ? ytUrl.frame_stamp : null}
+          ocr_text={typeof ytUrl === 'object' ? ytUrl.ocr_text : ''}
+          asr_text={typeof ytUrl === 'object' ? ytUrl.asr_text : ''}
+          answer={typeof ytUrl === 'object' ? ytUrl.answer : ''}
+          onCopy={typeof ytUrl === 'object' ? ytUrl.onCopy : null}
           onClose={() => setYtUrl(null)}
         />
       )}

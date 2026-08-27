@@ -1,28 +1,30 @@
-// AnsboxTRAKE.jsx — Nop dap an TRAKE (Temporal Alignment)
-// Dinh dang chuan BTC: "<VIDEO_ID>, <FRAME_ID1>, <FRAME_ID2>, ..."
+// AnsboxTRAKE.jsx — Nộp đáp án TRAKE (Temporal Alignment)
+// Định dạng chuẩn BTC: "<VIDEO_ID>, <FRAME_ID1>, <FRAME_ID2>, ..."
 import { useState } from 'react'
 import { Input, message } from 'antd'
 import { submitAnswer } from './api.js'
 import styles from './Modal.module.css'
 
 function timestampToFrame(ts, fps) {
-  const m = ts.match(/^(\d{1,2}):(\d{1,2})$/)
-  if (m) return Math.round((parseInt(m[1]) * 60 + parseInt(m[2])) * (fps || 25))
-  const n = parseInt(ts)
+  if (!ts) return null
+  const m = String(ts).match(/^(\d{1,2}):(\d{1,2})$/)
+  if (m) return Math.round((parseInt(m[1], 10) * 60 + parseInt(m[2], 10)) * (fps || 25))
+  const n = parseInt(ts, 10)
   return isNaN(n) ? null : n
 }
 
-export default function AnsboxTRAKE({ inf, onClose }) {
-  const [videoId, setVideoId] = useState(inf.video_id || '')
-  const initialFrames = inf.frames
-    ? inf.frames.map(String)
-    : inf.submission_code
-    ? inf.submission_code.split(',').slice(1).map(s => s.trim())
-    : [String(inf.frame_id ?? '')]
+export default function AnsboxTRAKE({ inf, infor, onClose }) {
+  const data = infor || inf || {}
+  const [videoId, setVideoId] = useState(data.video_id || '')
+  const initialFrames = data.frames
+    ? data.frames.map(String)
+    : data.submission_code
+    ? data.submission_code.split(',').slice(1).map(s => s.trim())
+    : [String(data.frame_id ?? '')]
 
-  const [frameIds, setFrameIds] = useState(initialFrames)
+  const [frameIds, setFrameIds]     = useState(initialFrames)
   const [submitting, setSubmitting] = useState(false)
-  const [result, setResult] = useState(null)
+  const [result, setResult]         = useState(null)
 
   const updateFrame = (i, val) => {
     const next = [...frameIds]
@@ -33,7 +35,7 @@ export default function AnsboxTRAKE({ inf, onClose }) {
   const convertFrame = (i) => {
     const val = frameIds[i]
     if (/^\d{1,2}:\d{1,2}$/.test(val)) {
-      const n = timestampToFrame(val, inf.fps)
+      const n = timestampToFrame(val, data.fps)
       if (n !== null) {
         const next = [...frameIds]
         next[i] = String(n)
@@ -47,21 +49,28 @@ export default function AnsboxTRAKE({ inf, onClose }) {
     if (frameIds.length > 1) setFrameIds(prev => prev.filter((_, idx) => idx !== i))
   }
 
-  const frameIdStr = frameIds.filter(f => f.trim()).join(', ')
-  const preview = `${videoId}, ${frameIdStr || '<frame_ids>'}`
+  const frameIdStr = frameIds.filter(f => f && f.trim()).join(', ')
+  const preview = `${videoId.trim()}, ${frameIdStr || '<frame_ids>'}`
 
   const handleSubmit = async () => {
+    if (!videoId.trim()) {
+      message.warning('Vui lòng nhập Video ID!')
+      return
+    }
+    if (frameIds.length === 0 || !frameIds[0].trim()) {
+      message.warning('Vui lòng nhập ít nhất 1 Frame ID!')
+      return
+    }
     setSubmitting(true)
     try {
       const body = { answerSets: [{ answers: [{ text: preview }] }] }
-      console.log('[TRAKE] Submitting:', body)
       const resp = await submitAnswer(body)
       setResult({ ok: true, data: resp.data })
-      message.success('Nop TRAKE thanh cong!')
+      message.success('Nộp TRAKE thành công!')
     } catch (err) {
       const msg = err?.response?.data?.message ?? err.message
       setResult({ ok: false, msg })
-      message.error('Loi: ' + msg)
+      message.error('Lỗi: ' + msg)
     } finally {
       setSubmitting(false)
     }
@@ -71,66 +80,85 @@ export default function AnsboxTRAKE({ inf, onClose }) {
     <div className={styles.overlay} onClick={e => { if (e.target === e.currentTarget) onClose() }}>
       <div className={styles.modal} style={{ width: 520 }}>
         <div className={styles.modalHeader}>
-          <span className={styles.modalTitle}>Nop dap an — TRAKE (Quy che BTC AIC 2026)</span>
+          <span className={styles.modalTitle} style={{ fontWeight: 'bold' }}>Nộp đáp án — TRAKE (Quy chế BTC AIC 2026)</span>
           <button className={styles.closeBtn} onClick={onClose}>✕</button>
         </div>
         <div className={styles.modalBody}>
-          <div className={styles.infoBox}>
-            Video: <strong>{videoId}</strong> · Tong cong {frameIds.length} khoanh khac
+          <div className={styles.infoBox} style={{ background: '#f0f5ff', border: '1px solid #adc6ff', color: '#0958d9', fontWeight: 'bold' }}>
+            Video: <strong>{videoId}</strong> · Tổng cộng {frameIds.length} khoảnh khắc sự kiện
           </div>
 
           <div className={styles.formRow}>
-            <div className={styles.formLabel}>Video ID</div>
+            <div className={styles.formLabel}>Video ID:</div>
             <Input value={videoId} onChange={e => setVideoId(e.target.value)} />
           </div>
 
           <div className={styles.formRow}>
             <div className={styles.formLabel}>
-              Danh sach Frame IDs tuan tu
-              <span style={{ color: 'var(--text-muted)', fontWeight: 400, marginLeft: 8 }}>
-                (Nhap so frame hoac mm:ss — Enter de convert)
+              Danh sách Frame IDs tuần tự:
+              <span style={{ color: '#8c8c8c', fontWeight: 400, marginLeft: 8, fontSize: '11.5px' }}>
+                (Nhập số frame hoặc mm:ss — Enter để convert)
               </span>
             </div>
             <div className={styles.frameIdsWrap}>
               {frameIds.map((fid, i) => (
-                <div key={i} className={styles.frameIdRow}>
+                <div key={i} className={styles.frameIdRow} style={{ display: 'flex', gap: '6px', marginBottom: '6px' }}>
                   <Input
                     value={fid}
-                    placeholder={`Event ${i + 1} Frame (so hoac mm:ss)`}
+                    placeholder={`Event ${i + 1} Frame (số hoặc mm:ss)`}
                     onChange={e => updateFrame(i, e.target.value)}
                     onBlur={() => convertFrame(i)}
                     onKeyDown={e => { if (e.key === 'Enter') convertFrame(i) }}
-                    style={{ flex: 1 }}
                   />
-                  <button
-                    className={styles.removeBtn}
-                    onClick={() => removeFrame(i)}
-                    disabled={frameIds.length === 1}
-                  >
-                    ×
-                  </button>
+                  {frameIds.length > 1 && (
+                    <button
+                      className={styles.removeBtn}
+                      style={{ background: '#fff1f0', border: '1px solid #ffa39e', color: '#ff4d4f', borderRadius: '4px', padding: '0 8px', cursor: 'pointer' }}
+                      onClick={() => removeFrame(i)}
+                    >
+                      ✕
+                    </button>
+                  )}
                 </div>
               ))}
-              <button className={styles.addBtn} onClick={addFrame}>
-                + Them Khoanh khac Event
+              <button
+                className={styles.addFrameBtn}
+                style={{ background: '#f0f5ff', border: '1px dashed #91caff', color: '#1677ff', width: '100%', padding: '6px 0', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold' }}
+                onClick={addFrame}
+              >
+                + Thêm Frame sự kiện tiếp theo
               </button>
             </div>
           </div>
 
-          <div className={styles.infoBox} style={{ marginTop: 8, fontSize: 13, background: '#fff7e6', border: '1px solid #ffd591' }}>
-            Ma nop chuan BTC: <code style={{ color: '#d46b08', fontWeight: 'bold' }}>{preview}</code>
+          <div className={styles.infoBox} style={{ marginTop: 10, fontSize: 12, background: '#fafafa', border: '1px dashed #d9d9d9' }}>
+            Format BTC: <code style={{ color: '#1677ff', fontWeight: 'bold' }}>{preview}</code>
           </div>
 
-          <button className={styles.submitBtn} onClick={handleSubmit} disabled={submitting}>
-            {submitting ? 'Dang nop...' : 'NOP TRAKE LEN SERVER BTC'}
+          <button
+            className={styles.submitBtn}
+            style={{ background: '#1677ff', color: '#fff', fontWeight: 'bold', height: '38px', borderRadius: '6px', cursor: 'pointer', marginTop: '12px' }}
+            onClick={handleSubmit}
+            disabled={submitting}
+          >
+            {submitting ? 'Đang nộp...' : 'Nộp TRAKE'}
           </button>
 
           {result && (
             <div
               className={styles.successMsg}
-              style={!result.ok ? { borderColor: 'var(--danger)', color: 'var(--danger)', background: 'hsl(0,40%,15%)' } : {}}
+              style={{
+                marginTop: '10px',
+                padding: '8px 12px',
+                borderRadius: '6px',
+                background: result.ok ? '#f6ffed' : '#fff1f0',
+                border: result.ok ? '1px solid #b7eb8f' : '1px solid #ffa39e',
+                color: result.ok ? '#52c41a' : '#ff4d4f',
+                fontWeight: 'bold',
+                fontSize: '12.5px'
+              }}
             >
-              {result.ok ? `Thanh cong: ${JSON.stringify(result.data)}` : `That bai: ${result.msg}`}
+              {result.ok ? `Nộp thành công: ${JSON.stringify(result.data)}` : `Lỗi: ${result.msg}`}
             </div>
           )}
         </div>

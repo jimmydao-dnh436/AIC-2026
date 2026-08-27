@@ -22,6 +22,15 @@ class OCRSearchService:
         k: int = 100,
     ) -> list[dict[str, Any]]:
         """Tìm kiếm các khung hình có chứa từ khóa OCR tương ứng trên MongoDB."""
+        # 1. Nếu chỉ tìm chữ OCR (95% trường hợp) -> Dùng search_ocr (Single Roundtrip)
+        if ocr_query and not objects and not detection:
+            return self.mongo_repo.search_ocr(
+                query=ocr_query,
+                limit=k,
+                video_id=video_id,
+            )
+
+        # 2. Nếu có kèm bộ lọc objects / detection
         matching_indices = self.mongo_repo.fuzzy_search(
             detection=detection,
             objects=objects,

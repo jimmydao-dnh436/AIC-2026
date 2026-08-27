@@ -7,7 +7,7 @@ from dependency_injector import providers
 from qdrant_client import QdrantClient
 
 from app.container import Container
-from app.repository.vector_repository import QdrantVectorRepository
+from app.infrastructure.qdrant.qdrant_vector_store import QdrantVectorStore
 
 VECTOR_SIZE = 768
 
@@ -38,8 +38,8 @@ def embedder() -> ToyEmbedder:
 
 
 @pytest.fixture()
-def vector_repository(qdrant_client: QdrantClient) -> QdrantVectorRepository:
-    return QdrantVectorRepository(client=qdrant_client, vector_size=VECTOR_SIZE)
+def qdrant_store() -> QdrantVectorStore:
+    return QdrantVectorStore()
 
 
 @pytest.fixture(autouse=True)

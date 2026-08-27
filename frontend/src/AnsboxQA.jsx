@@ -1,5 +1,5 @@
-// AnsboxQA.jsx — Modal Nop dap an QA (Question Answering)
-// Format chuan BTC: "<video_id>, <frame_id>, \"<Answer>\""
+// AnsboxQA.jsx — Modal Nộp đáp án QA (Question Answering)
+// Format chuẩn BTC: "<video_id>, <frame_id>, \"<Answer>\""
 import { useState } from 'react'
 import { Input, message } from 'antd'
 import { submitAnswer } from './api.js'
@@ -16,21 +16,20 @@ export default function AnsboxQA({ inf, infor, suggestedAnswer = '', onClose }) 
 
   const handleSubmit = async () => {
     if (!answer.trim()) {
-      message.warning('Vui long nhap cau tra loi!')
+      message.warning('Vui lòng nhập câu trả lời!')
       return
     }
     setSubmitting(true)
     try {
-      const text = `${videoId}, ${frameId}, "${answer.trim()}"`
+      const text = `${videoId.trim()}, ${frameId.trim()}, "${answer.trim()}"`
       const body = { answerSets: [{ answers: [{ text }] }] }
-      console.log('[QA] Submitting BTC format:', body)
       const resp = await submitAnswer(body)
       setResult({ ok: true, data: resp.data })
-      message.success('Nop QA thanh cong!')
+      message.success('Nộp QA thành công!')
     } catch (err) {
       const msg = err?.response?.data?.message ?? err.message
       setResult({ ok: false, msg })
-      message.error('Loi: ' + msg)
+      message.error('Lỗi: ' + msg)
     } finally {
       setSubmitting(false)
     }
@@ -42,20 +41,20 @@ export default function AnsboxQA({ inf, infor, suggestedAnswer = '', onClose }) 
     <div className={styles.overlay} onClick={e => { if (e.target === e.currentTarget) onClose() }}>
       <div className={styles.modal} style={{ width: 500 }}>
         <div className={styles.modalHeader}>
-          <span className={styles.modalTitle} style={{ fontWeight: 'bold' }}>Nop dap an — Video QA</span>
+          <span className={styles.modalTitle} style={{ fontWeight: 'bold' }}>Nộp đáp án — Video QA</span>
           <button className={styles.closeBtn} onClick={onClose}>✕</button>
         </div>
         <div className={styles.modalBody}>
           <div className={styles.infoBox} style={{ background: '#f0f5ff', border: '1px solid #adc6ff', color: '#0958d9', fontWeight: 'bold' }}>
-            Video: {videoId} · Frame: {frameId} {timestamp ? `· ${timestamp}ms` : ''}
+            Video: {videoId} · Frame: #{frameId} {timestamp ? `· ${timestamp}ms` : ''}
           </div>
 
           <div className={styles.formRow}>
-            <div className={styles.formLabel}>Answer (Cau tra loi ngan):</div>
+            <div className={styles.formLabel}>Answer (Câu trả lời ngắn):</div>
             <Input
               value={answer}
               onChange={e => setAnswer(e.target.value)}
-              placeholder="Nhap cau tra loi ngan gon..."
+              placeholder="Nhập câu trả lời ngắn gọn..."
               autoFocus
             />
           </div>
@@ -80,7 +79,7 @@ export default function AnsboxQA({ inf, infor, suggestedAnswer = '', onClose }) 
             onClick={handleSubmit}
             disabled={submitting}
           >
-            {submitting ? 'Dang nop...' : 'Nop QA'}
+            {submitting ? 'Đang nộp...' : 'Nộp QA'}
           </button>
 
           {result && (
@@ -97,7 +96,7 @@ export default function AnsboxQA({ inf, infor, suggestedAnswer = '', onClose }) 
                 fontSize: '12.5px'
               }}
             >
-              {result.ok ? `Nop thanh cong: ${JSON.stringify(result.data)}` : `Loi: ${result.msg}`}
+              {result.ok ? `Nộp thành công: ${JSON.stringify(result.data)}` : `Lỗi: ${result.msg}`}
             </div>
           )}
         </div>

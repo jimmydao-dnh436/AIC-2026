@@ -39,6 +39,7 @@ class QAAnsweringService:
         asr_query: Optional[str] = None,
         model_name: str = "beit3",
         top_k: int = 50,
+        exclude_indices: Optional[set[int]] = None,
     ) -> dict[str, Any]:
         """
         Truy xuất Top-K khung hình ứng viên bằng chứng cho bài toán Video QA:
@@ -70,6 +71,7 @@ class QAAnsweringService:
             k=top_k,
             augment=False,
             skip_llm=True,
+            exclude_indices=exclude_indices,
         )
 
         if not candidate_docs:

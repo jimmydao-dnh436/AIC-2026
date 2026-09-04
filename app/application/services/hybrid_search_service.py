@@ -38,8 +38,19 @@ class HybridSearchService:
         video_id: Optional[str] = None,
         k: int = 100,
         skip_llm: bool = True,
+        exclude_indices: Optional[set[int]] = None,
     ) -> list[dict[str, Any]]:
-        """Thực hiện tìm kiếm lai (3-Way Multimodal Hybrid Search) kết hợp Hình ảnh (Vector), Chữ viết (OCR) và Lời thoại (ASR)."""
+        """Thực hiện tìm kiếm lai (3-Way Multimodal Hybrid Search) kết hợp Hình ảnh (Vector), Chữ viết (OCR) và Lời thoại (ASR).
+
+        Args:
+            exclude_indices: Tập hợp các idx (int) của frame cần bỏ qua trong kết quả.
+                             Backend sẽ tìm k + len(exclude_indices) kết quả rồi lọc bỏ,
+                             đảm bảo kết quả trả về luôn đủ k frame MỚI.
+        """
+        # Tính toán k thực tế cần fetch để sau khi loại bỏ blacklist vẫn còn đủ k kết quả
+        exclude_set: set[int] = exclude_indices or set()
+        k_fetch = k + len(exclude_set) if exclude_set else k
+
         topk_indices = []
         score_dict: dict[int, float] = {}
 
@@ -52,22 +63,22 @@ class HybridSearchService:
                 text=text,
                 asr_text=asr_text,
                 video_id=video_id,
-                k=k,
+                k=k_fetch,
             )
             if not topk_fuzzy:
                 return []
 
             if temporal_fuzzy == 1 and query2:
-                topk_faiss2 = self._retrieve_indices(query2, k, model_name, augment, video_id, language)
-                topk_faiss3 = self._retrieve_indices(query3, k, model_name, augment, video_id, language) if query3 else []
+                topk_faiss2 = self._retrieve_indices(query2, k_fetch, model_name, augment, video_id, language)
+                topk_faiss3 = self._retrieve_indices(query3, k_fetch, model_name, augment, video_id, language) if query3 else []
                 topk_indices = _rrf_ranking_temporal(topk_fuzzy, topk_faiss2, topk_faiss3)
             elif temporal_fuzzy == 2 and query1:
-                topk_faiss1 = self._retrieve_indices(query1, k, model_name, augment, video_id, language)
-                topk_faiss3 = self._retrieve_indices(query3, k, model_name, augment, video_id, language) if query3 else []
+                topk_faiss1 = self._retrieve_indices(query1, k_fetch, model_name, augment, video_id, language)
+                topk_faiss3 = self._retrieve_indices(query3, k_fetch, model_name, augment, video_id, language) if query3 else []
                 topk_indices = _rrf_ranking_temporal(topk_faiss1, topk_fuzzy, topk_faiss3)
             elif temporal_fuzzy == 3 and query1 and query2:
-                topk_faiss1 = self._retrieve_indices(query1, k, model_name, augment, video_id, language)
-                topk_faiss2 = self._retrieve_indices(query2, k, model_name, augment, video_id, language)
+                topk_faiss1 = self._retrieve_indices(query1, k_fetch, model_name, augment, video_id, language)
+                topk_faiss2 = self._retrieve_indices(query2, k_fetch, model_name, augment, video_id, language)
                 topk_indices = _rrf_ranking_temporal(topk_faiss1, topk_faiss2, topk_fuzzy)
             else:
                 topk_indices = topk_fuzzy
@@ -82,7 +93,7 @@ class HybridSearchService:
                     query1=str(query1).strip(),
                     query2=query2,
                     query3=query3,
-                    k=k,
+                    k=k_fetch,
                     model_name=model_name,
                     augment=bool(augment),
                     video_id=video_id,
@@ -100,7 +111,7 @@ class HybridSearchService:
                     text=text,
                     asr_text=None,
                     video_id=video_id,
-                    k=k,
+                    k=k_fetch,
                 )
 
             # Luồng 3: Lời thoại (ASR Speech)
@@ -113,7 +124,7 @@ class HybridSearchService:
                     text=None,
                     asr_text=str(asr_text).strip(),
                     video_id=video_id,
-                    k=k,
+                    k=k_fetch,
                 )
 
             # 3. Hợp nhất 3 Chiều Reciprocal Rank Fusion (3-Way Symmetric RRF)
@@ -145,18 +156,26 @@ class HybridSearchService:
                         sc += w_asr / (k_const + map_asr[idx])
                     rrf_scores[idx] = sc
 
-                sorted_items = sorted(rrf_scores.items(), key=lambda x: x[1], reverse=True)[:k]
+                sorted_items = sorted(rrf_scores.items(), key=lambda x: x[1], reverse=True)[:k_fetch]
                 topk_indices = [idx for idx, sc in sorted_items]
 
         if not topk_indices:
             return []
 
-        # 4. Lấy siêu dữ liệu trực tiếp từ Qdrant Local Payload (< 5ms)
+        # 4. Lọc bỏ các frame trong blacklist (exclude_set) trước khi fetch payload
+        if exclude_set:
+            topk_indices = [idx for idx in topk_indices if idx not in exclude_set]
+            logger.debug(
+                "Frame blacklist: loại bỏ %d indices, còn lại %d để fetch (cần %d)",
+                len(exclude_set), len(topk_indices), k
+            )
+
+        # 5. Lấy siêu dữ liệu trực tiếp từ Qdrant Local Payload (< 5ms)
         results = self.vector_service.qdrant_store.get_payload_by_indices(topk_indices[:k])
         if not results:
             results = self.mongo_repo.get_by_indices(topk_indices[:k])
 
-        # 5. Đính kèm điểm tương đồng (similarity score) chuẩn hóa
+        # 6. Đính kèm điểm tương đồng (similarity score) chuẩn hóa
         for i, doc in enumerate(results):
             idx = doc.get("idx")
             if idx in score_dict:

@@ -65,3 +65,73 @@ def test_similar_search_service() -> None:
     svc = SimilarSearchService(qdrant_store=mock_qdrant, mongo_repo=mock_mongo)
     res = svc.search(point_id="3000", k=5)
     assert len(res) == 2
+
+
+def test_hybrid_search_exclude_indices() -> None:
+    from app.application.services.hybrid_search_service import HybridSearchService
+
+    mock_mongo = MagicMock()
+    mock_vector = MagicMock()
+    # Giả sử vector search trả về 5 keyframes: 101, 102, 103, 104, 105
+    mock_vector.search.return_value = [
+        (101, 0.95),
+        (102, 0.90),
+        (103, 0.85),
+        (104, 0.80),
+        (105, 0.75),
+    ]
+    # mock get_payload_by_indices
+    mock_vector.qdrant_store.get_payload_by_indices.side_effect = lambda ids: [
+        {"idx": i, "video_id": "L21_V001", "frame_id": i} for i in ids
+    ]
+
+    svc = HybridSearchService(
+        mongo_repo=mock_mongo,
+        qdrant_store=mock_vector.qdrant_store,
+        vector_service=mock_vector,
+    )
+
+    # Loại bỏ 101 và 103 khỏi kết quả tìm kiếm
+    exclude = {101, 103}
+    results = svc.search(query1="test query", k=3, exclude_indices=exclude)
+
+    result_indices = [r["idx"] for r in results]
+    assert 101 not in result_indices
+    assert 103 not in result_indices
+    assert result_indices == [102, 104, 105]
+    assert len(results) == 3
+
+
+def test_qa_service_exclude_indices() -> None:
+    from app.application.services.qa_answering_service import QAAnsweringService
+
+    mock_mongo = MagicMock()
+    mock_qdrant = MagicMock()
+    mock_ocr = MagicMock()
+    mock_asr = MagicMock()
+    mock_hybrid = MagicMock()
+
+    mock_hybrid.search.return_value = [
+        {"idx": 201, "video_id": "L21_V001", "frame_id": 10, "text_description": "frame 10"},
+        {"idx": 202, "video_id": "L21_V001", "frame_id": 20, "text_description": "frame 20"},
+    ]
+
+    qa_svc = QAAnsweringService(
+        mongo_repo=mock_mongo,
+        qdrant_store=mock_qdrant,
+        ocr_service=mock_ocr,
+        asr_service=mock_asr,
+        hybrid_service=mock_hybrid,
+    )
+
+    qa_svc.answer_question(
+        question="ai đang lái xe?",
+        top_k=5,
+        exclude_indices={200, 203},
+    )
+
+    # Kiểm tra hybrid_service.search được gọi kèm param exclude_indices
+    mock_hybrid.search.assert_called_once()
+    _, kwargs = mock_hybrid.search.call_args
+    assert kwargs.get("exclude_indices") == {200, 203}
+

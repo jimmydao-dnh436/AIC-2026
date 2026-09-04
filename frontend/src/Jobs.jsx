@@ -118,6 +118,84 @@ export default function Jobs() {
   const [ansOpen,       setAnsOpen]       = useState(false)
   const [ansInf,        setAnsInf]        = useState(null)
 
+  // ── Frame Blacklist (Option B) ─────────────────────────────────────────────
+  // Map: key = point_id (string), value = { point_id, video_id, frame_id }
+  const _loadBL = (tab) => {
+    try { return new Map(JSON.parse(localStorage.getItem(`aic_bl_${tab}`) || '[]')) }
+    catch { return new Map() }
+  }
+  const _saveBL = (tab, m) => {
+    try { localStorage.setItem(`aic_bl_${tab}`, JSON.stringify([...m.entries()])) } catch {}
+  }
+
+  const [kisBlacklist, setKisBlacklist] = useState(() => _loadBL('kis'))
+  const [qaBlacklist,  setQaBlacklist]  = useState(() => _loadBL('qa'))
+  const [blExpanded,   setBlExpanded]   = useState(false)
+
+  const activeBlacklist = taskType === 'qa' ? qaBlacklist : kisBlacklist
+
+  const makeBlKey = (item) => String(item.point_id || `${item.video_id}_${item.frame_id}`)
+
+  const addToBlacklist = useCallback((item) => {
+    const key = makeBlKey(item)
+    const tab = taskType === 'qa' ? 'qa' : 'kis'
+    const setter = taskType === 'qa' ? setQaBlacklist : setKisBlacklist
+    setter(prev => {
+      const next = new Map(prev)
+      next.set(key, { point_id: key, video_id: item.video_id, frame_id: item.frame_id })
+      _saveBL(tab, next)
+      return next
+    })
+    message.warning(`🚫 Đã loại ${item.video_id} #${item.frame_id} — Search lại để tìm frame mới!`, 3)
+  }, [taskType])
+
+  // Thêm toàn bộ danh sách frame hiện tại vào blacklist
+  const addAllToBlacklist = useCallback((items) => {
+    if (!items || items.length === 0) return
+    const tab = taskType === 'qa' ? 'qa' : 'kis'
+    const setter = taskType === 'qa' ? setQaBlacklist : setKisBlacklist
+    let addedCount = 0
+    setter(prev => {
+      const next = new Map(prev)
+      for (const item of items) {
+        const key = makeBlKey(item)
+        if (!next.has(key)) {
+          next.set(key, { point_id: key, video_id: item.video_id, frame_id: item.frame_id })
+          addedCount++
+        }
+      }
+      _saveBL(tab, next)
+      return next
+    })
+    message.warning(`🚫 Đã thêm toàn bộ ${items.length} frame hiện tại vào blacklist! Bấm "Search tìm frame mới" để model tìm tiếp.`, 4)
+  }, [taskType])
+
+  const removeFromBlacklist = useCallback((key) => {
+    const tab = taskType === 'qa' ? 'qa' : 'kis'
+    const setter = taskType === 'qa' ? setQaBlacklist : setKisBlacklist
+    setter(prev => {
+      const next = new Map(prev)
+      next.delete(key)
+      _saveBL(tab, next)
+      return next
+    })
+  }, [taskType])
+
+  const clearBlacklist = useCallback((blSize) => {
+    const tab = taskType === 'qa' ? 'qa' : 'kis'
+    const setter = taskType === 'qa' ? setQaBlacklist : setKisBlacklist
+    setter(new Map())
+    _saveBL(tab, new Map())
+    setBlExpanded(false)
+    message.success(`✅ Đã khôi phục toàn bộ ${blSize} frames — kết quả tiếp theo sẽ tìm trần đầy đủ!`)
+  }, [taskType])
+
+  const getExcludeIds = (tab) => {
+    const bl = tab === 'qa' ? qaBlacklist : kisBlacklist
+    return [...bl.keys()]
+  }
+
+
   // ── CSV Notepad Panel ──────────────────────────────────────────────────────
   const [notepadOpen,  setNotepadOpen]  = useState(true)
   const [notepadLines, setNotepadLines] = useState([])
@@ -214,6 +292,7 @@ export default function Jobs() {
     setKisPage(1)
     try {
       const mode = (kisOcrQuery.trim() || kisAsrQuery.trim()) ? 'hybrid' : 'text'
+      const excludeIds = getExcludeIds('kis')
       const payload = {
         top_k: Number(topK) || 50,
         video_id_filter: kisVideoFilter || undefined,
@@ -223,18 +302,20 @@ export default function Jobs() {
         query_text: kisQuery.trim() || undefined,
         ocr_query: kisOcrQuery.trim() || undefined,
         asr_query: kisAsrQuery.trim() || undefined,
+        exclude_point_ids: excludeIds.length > 0 ? excludeIds : undefined,
       }
       const resp = await searchFrames(payload)
       const raw = resp.data?.results ?? []
       const norm = raw.map(normalizeResult).filter(Boolean)
       setKisResults(norm)
-      message.success(`Tim thay ${norm.length} khung hinh KIS!`)
+      const excludedMsg = excludeIds.length > 0 ? ` (bỏ qua ${excludeIds.length} frame đã loại)` : ''
+      message.success(`Tim thay ${norm.length} khung hinh KIS!${excludedMsg}`)
     } catch (err) {
       message.error(err.response?.data?.detail || err.message || 'Loi khi goi API KIS')
     } finally {
       setKisLoading(false)
     }
-  }, [kisQuery, kisOcrQuery, kisAsrQuery, kisVideoFilter, topK, model])
+  }, [kisQuery, kisOcrQuery, kisAsrQuery, kisVideoFilter, topK, model, kisBlacklist])
 
   // ── Do Search for QA ───────────────────────────────────────────────────────
   const doQaSearch = useCallback(async () => {
@@ -244,6 +325,7 @@ export default function Jobs() {
     }
     setQaLoading(true)
     try {
+      const excludeIds = getExcludeIds('qa')
       const resp = await answerQA({
         question: qaQuery.trim(),
         ocr_query: qaOcrQuery.trim() || undefined,
@@ -251,13 +333,15 @@ export default function Jobs() {
         video_id_filter: qaVideoFilter || undefined,
         top_k: Number(topK) || 20,
         model: model,
+        exclude_point_ids: excludeIds.length > 0 ? excludeIds : undefined,
       })
       const qaData = resp.data || {}
       if (qaData.ok === false) {
         message.warning(qaData.error || 'Khong tim thay du lieu phu hop de tra loi.')
       } else {
         setQaResult(qaData)
-        message.success(`Da tim thay ${qaData.candidate_frames?.length || 0} khung hinh bang chung!`)
+        const excludedMsg = excludeIds.length > 0 ? ` (bỏ qua ${excludeIds.length} frame đã loại)` : ''
+        message.success(`Da tim thay ${qaData.candidate_frames?.length || 0} khung hinh bang chung!${excludedMsg}`)
       }
       const raw = qaData.candidate_frames ?? qaData.results ?? []
       const norm = raw.map(normalizeResult).filter(Boolean)
@@ -267,7 +351,7 @@ export default function Jobs() {
     } finally {
       setQaLoading(false)
     }
-  }, [qaQuery, qaOcrQuery, qaAsrQuery, qaVideoFilter, topK, model])
+  }, [qaQuery, qaOcrQuery, qaAsrQuery, qaVideoFilter, topK, model, qaBlacklist])
 
   // ── Parse TRAKE Query — nhận diện format BTC: overall + E1/E2/E3/E4 ────────
   const parseTrakeQuery = useCallback((rawText) => {
@@ -372,6 +456,58 @@ export default function Jobs() {
   const activePage    = taskType === 'kis' ? kisPage : 1
   const pagedResults  = activeResults.slice((activePage - 1) * PAGE_SIZE, activePage * PAGE_SIZE)
 
+  // ── BlacklistPanel Component ───────────────────────────────────────────────
+  const BlacklistPanel = taskType !== 'trake' && activeBlacklist.size > 0 ? (
+    <div className={styles.blacklistPanel}>
+      <div className={styles.blacklistPanelHeader}>
+        <div className={styles.blacklistPanelTitle}>
+          <span>🚫 Frame đã loại</span>
+          <span className={styles.blacklistBadge}>{activeBlacklist.size}</span>
+          <span style={{ fontSize: '12px', fontWeight: 400, color: '#8c8c8c', marginLeft: 4 }}>
+            — Search lại để backend bỏ qua và tìm frame mới thay thế
+          </span>
+        </div>
+        <div className={styles.blacklistPanelActions}>
+          <button
+            className={styles.blacklistToggleBtn}
+            onClick={() => setBlExpanded(v => !v)}
+          >
+            {blExpanded ? '▲ Ẩn danh sách' : '▼ Xem danh sách'}
+          </button>
+          <button
+            className={styles.blacklistResetBtn}
+            onClick={() => clearBlacklist(activeBlacklist.size)}
+            title="Khôi phục tất cả frame và tìm lại trên toàn bộ"
+          >
+            ↺ Reset toàn bộ
+          </button>
+        </div>
+      </div>
+
+      {blExpanded && (
+        <div className={styles.blacklistList}>
+          {[...activeBlacklist.entries()].map(([key, info]) => (
+            <div key={key} className={styles.blacklistItem}>
+              <span className={styles.blacklistItemId}>
+                {info.video_id} #{info.frame_id}
+              </span>
+              <button
+                className={styles.blacklistRestoreBtn}
+                title="Khôi phục frame này"
+                onClick={() => {
+                  removeFromBlacklist(key)
+                  message.success(`✅ Đã khôi phục: ${info.video_id} #${info.frame_id}`)
+                }}
+              >
+                ↺
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  ) : null
+
   // ── Render Card Component ──────────────────────────────────────────────────
   const renderCard = (item, rank) => {
     const imgUrl = makeImageUrl(item)
@@ -408,6 +544,19 @@ export default function Jobs() {
           )}
           <span className={styles.cardRank}>#{rank}</span>
           <span className={styles.scoreChip}>{(item.score * 100).toFixed(1)}%</span>
+          {/* Nút Blacklist — hiện khi hover */}
+          {taskType !== 'trake' && (
+            <button
+              className={styles.blacklistBtn}
+              title={`Loại frame này khỏi kết quả (Search lại để tìm frame mới)`}
+              onClick={e => {
+                e.stopPropagation()
+                addToBlacklist(item)
+              }}
+            >
+              🚫 Loại
+            </button>
+          )}
         </div>
 
         {/* Body */}
@@ -1511,9 +1660,21 @@ export default function Jobs() {
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', margin: '20px 0 14px' }}>
             <div style={{ fontSize: '14px', color: '#595959' }}>
               Ket qua tim kiem: <strong style={{ color: '#262626' }}>{activeResults.length}</strong> khung hinh
+              {activeBlacklist.size > 0 && (
+                <span style={{ marginLeft: 8, color: '#ff4d4f', fontSize: '12.5px' }}>
+                  (bỏ qua <strong>{activeBlacklist.size}</strong> frame đã loại)
+                </span>
+              )}
             </div>
 
-            <div style={{ display: 'flex', gap: '8px' }}>
+            <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+              <button
+                className={styles.blacklistHideAllBtn}
+                title={`Thêm toàn bộ ${activeResults.length} khung hình hiện tại vào danh sách loại trừ và tìm kiếm frame mới`}
+                onClick={() => addAllToBlacklist(activeResults)}
+              >
+                🚫 Ẩn tất cả frame ({activeResults.length})
+              </button>
               <button
                 className={styles.viewToggleBtn}
                 style={{ fontWeight: viewMode === 'grid' ? 'bold' : 'normal' }}
@@ -1541,6 +1702,7 @@ export default function Jobs() {
             </div>
           ) : viewMode === 'grid' ? (
             <>
+              {BlacklistPanel}
               <div className={styles.grid}>
                 {pagedResults.map((item, idx) => renderCard(item, (activePage - 1) * PAGE_SIZE + idx + 1))}
               </div>

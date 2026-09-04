@@ -153,29 +153,48 @@ async def search_main(
     temporal_fuzzy = int(data.get("temporal_fuzzy", -1))
     language = data.get("language", "Vie")
 
+    # Danh sách point_id (idx) các frame đã bị user blacklist — backend sẽ bỏ qua và đi tìm frame mới
+    raw_exclude = data.get("exclude_point_ids") or []
+    exclude_indices: set[int] = set()
+    for pid in raw_exclude:
+        try:
+            exclude_indices.add(int(pid))
+        except (TypeError, ValueError):
+            pass
+    if exclude_indices:
+        logger.info("Frame blacklist: bỏ qua %d frames đã bị loại: %s",
+                    len(exclude_indices), sorted(exclude_indices)[:10])
+
     docs = []
 
     if mode == "ocr":
         docs = ocr_service.search(
             ocr_query=ocr_query, objects=objects, detection=detection,
-            operator=operator, video_id=video_id, k=k
+            operator=operator, video_id=video_id, k=k + len(exclude_indices) if exclude_indices else k
         )
+        if exclude_indices:
+            docs = [d for d in docs if d.get("idx") not in exclude_indices]
     elif mode == "asr":
         docs = asr_service.search(
             asr_query=asr_query or query_text or "", video_id=video_id,
-            k=k, model_name=model_name
+            k=k + len(exclude_indices) if exclude_indices else k, model_name=model_name
         )
+        if exclude_indices:
+            docs = [d for d in docs if d.get("idx") not in exclude_indices]
     elif mode == "similar":
         docs = similar_service.search(
-            point_id=str(similar_id or ""), k=k, video_id=video_id
+            point_id=str(similar_id or ""), k=k + len(exclude_indices) if exclude_indices else k, video_id=video_id
         )
+        if exclude_indices:
+            docs = [d for d in docs if d.get("idx") not in exclude_indices]
     else:
         docs = hybrid_service.search(
             query1=query_text, query2=query2, query3=query3,
             detection=detection, objects=objects, operator=operator,
             text=ocr_query, asr_text=asr_query, temporal_fuzzy=temporal_fuzzy,
             language=language, model_name=model_name, augment=augment,
-            video_id=video_id, k=k
+            video_id=video_id, k=k,
+            exclude_indices=exclude_indices if exclude_indices else None,
         )
 
     ranked_docs = reranking_service.rerank_docs(docs, task_type=task_type)
@@ -191,6 +210,7 @@ async def search_main(
             "mode": mode,
             "task_type": task_type,
             "top_k": k,
+            "excluded_count": len(exclude_indices),
         }
     }
 
@@ -280,6 +300,15 @@ async def qa_answer(
     model_name = data.get("model", "beit3")
     top_k = int(data.get("top_k") or data.get("k") or 20)
 
+    # Danh sách frame đã bị blacklist — bỏ qua khi tìm kiếm evidence
+    raw_exclude_qa = data.get("exclude_point_ids") or []
+    exclude_indices_qa: set[int] = set()
+    for pid in raw_exclude_qa:
+        try:
+            exclude_indices_qa.add(int(pid))
+        except (TypeError, ValueError):
+            pass
+
     result = qa_service.answer_question(
         question=question,
         video_id_filter=video_id,
@@ -287,6 +316,7 @@ async def qa_answer(
         asr_query=asr_query,
         model_name=model_name,
         top_k=top_k,
+        exclude_indices=exclude_indices_qa if exclude_indices_qa else None,
     )
 
     candidates = result.get("candidate_frames", [])

@@ -23,8 +23,12 @@ export const checkHealth  = ()       => API.get('/health')
 export const listVideos   = ()       => API.get('/videos')
 export const searchFrames = (data)   => API.post('/search', data)
 export const answerQA     = (data)   => API.post('/qa/answer', data)
-export const alignTRAKE   = (data)   => API.post('/trake/align', data)
-export const indexFrame   = (data)   => API.post('/index', data)
+export const alignTRAKE            = (data) => API.post('/trake/align', data)
+export const getTrakeSpanKeyframes = (videoId, firstFrame, lastFrame, margin = 15) =>
+  API.get('/trake/span-keyframes', {
+    params: { video_id: videoId, first_frame: firstFrame, last_frame: lastFrame, margin }
+  })
+export const indexFrame            = (data) => API.post('/index', data)
 
 // ── AIC Eval Server: nộp đáp án ────────────────────────────────────────────
 // format KIS  : { answerSets: [{ answers: [{ mediaItemName, start, end }] }] }

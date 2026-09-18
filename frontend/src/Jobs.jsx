@@ -8,7 +8,7 @@ import YoutubePlayer from './YoutubePlayer'
 import AnsboxKIS from './AnsboxKIS'
 import AnsboxQA from './AnsboxQA'
 import AnsboxTRAKE from './AnsboxTRAKE'
-import { searchFrames, listVideos, checkHealth, answerQA, alignTRAKE } from './api'
+import { searchFrames, listVideos, checkHealth, answerQA, alignTRAKE, getTrakeSpanKeyframes } from './api'
 
 const { Option } = Select
 
@@ -97,12 +97,15 @@ export default function Jobs() {
   const [trakeQuery,     setTrakeQuery]     = useState('')
   const [trakeOcrQuery,  setTrakeOcrQuery]  = useState('')
   const [trakeAsrQuery,  setTrakeAsrQuery]  = useState('')
-  const [trakeResult,    setTrakeResult]    = useState(null)
-  const [trakeResults,   setTrakeResults]   = useState([])
-  const [trakeLoading,   setTrakeLoading]   = useState(false)
-  const [trakeAdvanced,  setTrakeAdvanced]  = useState(false)
-  const [showPortfolio,  setShowPortfolio]  = useState(false)
-  const [trakeParsed,    setTrakeParsed]    = useState(null)  // { overall, events[] }
+  const [trakeResult,          setTrakeResult]          = useState(null)
+  const [trakeResults,         setTrakeResults]         = useState([])
+  const [trakeLoading,         setTrakeLoading]         = useState(false)
+  const [trakeAdvanced,        setTrakeAdvanced]        = useState(false)
+  const [showPortfolio,        setShowPortfolio]        = useState(false)
+  const [trakeParsed,          setTrakeParsed]          = useState(null)  // { overall, events[] }
+  const [selectedTrakeIdx,     setSelectedTrakeIdx]     = useState(0)
+  const [trakeSpanCache,       setTrakeSpanCache]       = useState({})
+  const [trakeCandidateFilter, setTrakeCandidateFilter] = useState('')
 
   // ── Global App State ───────────────────────────────────────────────────────
   const [videoIds,      setVideoIds]      = useState([])
@@ -118,8 +121,8 @@ export default function Jobs() {
   const [ansOpen,       setAnsOpen]       = useState(false)
   const [ansInf,        setAnsInf]        = useState(null)
 
-  // ── Frame Blacklist (Option B) ─────────────────────────────────────────────
-  // Map: key = point_id (string), value = { point_id, video_id, frame_id }
+  // ── Frame / Video Blacklist ────────────────────────────────────────────────
+  // Map: key = point_id or video_id, value = { point_id, video_id, frame_id }
   const _loadBL = (tab) => {
     try { return new Map(JSON.parse(localStorage.getItem(`aic_bl_${tab}`) || '[]')) }
     catch { return new Map() }
@@ -128,15 +131,28 @@ export default function Jobs() {
     try { localStorage.setItem(`aic_bl_${tab}`, JSON.stringify([...m.entries()])) } catch {}
   }
 
-  const [kisBlacklist, setKisBlacklist] = useState(() => _loadBL('kis'))
-  const [qaBlacklist,  setQaBlacklist]  = useState(() => _loadBL('qa'))
-  const [blExpanded,   setBlExpanded]   = useState(false)
+  const [kisBlacklist,   setKisBlacklist]   = useState(() => _loadBL('kis'))
+  const [qaBlacklist,    setQaBlacklist]    = useState(() => _loadBL('qa'))
+  const [trakeBlacklist, setTrakeBlacklist] = useState(() => _loadBL('trake'))
+  const [blExpanded,     setBlExpanded]     = useState(false)
 
-  const activeBlacklist = taskType === 'qa' ? qaBlacklist : kisBlacklist
+  const activeBlacklist = taskType === 'qa' ? qaBlacklist : taskType === 'trake' ? trakeBlacklist : kisBlacklist
 
   const makeBlKey = (item) => String(item.point_id || `${item.video_id}_${item.frame_id}`)
 
   const addToBlacklist = useCallback((item) => {
+    if (taskType === 'trake') {
+      const vid = String(item.video_id || item).trim()
+      if (!vid) return
+      setTrakeBlacklist(prev => {
+        const next = new Map(prev)
+        next.set(vid, { video_id: vid, hidden_at: Date.now() })
+        _saveBL('trake', next)
+        return next
+      })
+      message.warning(`🚫 Đã ẩn video ${vid} khỏi đề xuất TRAKE! Bấm "Search TRAKE" để tìm video thay thế.`, 3)
+      return
+    }
     const key = makeBlKey(item)
     const tab = taskType === 'qa' ? 'qa' : 'kis'
     const setter = taskType === 'qa' ? setQaBlacklist : setKisBlacklist
@@ -149,7 +165,7 @@ export default function Jobs() {
     message.warning(`🚫 Đã loại ${item.video_id} #${item.frame_id} — Search lại để tìm frame mới!`, 3)
   }, [taskType])
 
-  // Thêm toàn bộ danh sách frame hiện tại vào blacklist
+  // Thêm toàn bộ danh sách frame hiện tại vào blacklist (cho KIS / QA)
   const addAllToBlacklist = useCallback((items) => {
     if (!items || items.length === 0) return
     const tab = taskType === 'qa' ? 'qa' : 'kis'
@@ -171,6 +187,15 @@ export default function Jobs() {
   }, [taskType])
 
   const removeFromBlacklist = useCallback((key) => {
+    if (taskType === 'trake') {
+      setTrakeBlacklist(prev => {
+        const next = new Map(prev)
+        next.delete(key)
+        _saveBL('trake', next)
+        return next
+      })
+      return
+    }
     const tab = taskType === 'qa' ? 'qa' : 'kis'
     const setter = taskType === 'qa' ? setQaBlacklist : setKisBlacklist
     setter(prev => {
@@ -182,6 +207,13 @@ export default function Jobs() {
   }, [taskType])
 
   const clearBlacklist = useCallback((blSize) => {
+    if (taskType === 'trake') {
+      setTrakeBlacklist(new Map())
+      _saveBL('trake', new Map())
+      setBlExpanded(false)
+      message.success(`✅ Đã khôi phục toàn bộ ${blSize} video TRAKE!`)
+      return
+    }
     const tab = taskType === 'qa' ? 'qa' : 'kis'
     const setter = taskType === 'qa' ? setQaBlacklist : setKisBlacklist
     setter(new Map())
@@ -191,9 +223,28 @@ export default function Jobs() {
   }, [taskType])
 
   const getExcludeIds = (tab) => {
-    const bl = tab === 'qa' ? qaBlacklist : kisBlacklist
+    const bl = tab === 'qa' ? qaBlacklist : tab === 'trake' ? trakeBlacklist : kisBlacklist
     return [...bl.keys()]
   }
+
+  // Chuyển đổi video đang xem trong 50 candidate videos của TRAKE
+  const selectTrakeCandidate = useCallback(async (candidate, index) => {
+    if (!candidate) return
+    setSelectedTrakeIdx(index)
+    const vid = candidate.video_id
+    if (!trakeSpanCache[vid] && candidate.aligned_events && candidate.aligned_events.length >= 2) {
+      const fFirst = candidate.aligned_events[0].frame_id
+      const fLast  = candidate.aligned_events[candidate.aligned_events.length - 1].frame_id
+      try {
+        const resp = await getTrakeSpanKeyframes(vid, fFirst, fLast, 15)
+        if (resp.data?.ok && resp.data?.span_keyframes) {
+          setTrakeSpanCache(prev => ({ ...prev, [vid]: resp.data.span_keyframes }))
+        }
+      } catch (err) {
+        console.warn('Cannot fetch span keyframes for video:', vid, err)
+      }
+    }
+  }, [trakeSpanCache])
 
 
   // ── CSV Notepad Panel ──────────────────────────────────────────────────────
@@ -210,6 +261,68 @@ export default function Jobs() {
       return [...prev, line]
     })
   }
+
+  // Cập nhật mốc sự kiện TRAKE khi người dùng bấm gán trực tiếp từ Trình phát Video
+  const handleUpdateTrakeEvent = useCallback((videoId, eventIndex, newFrameId, newTimestamp, newSubmissionCode) => {
+    setTrakeResult(prev => {
+      if (!prev) return prev
+      const updatedCandidates = (prev.candidate_videos || []).map(cand => {
+        if (cand.video_id !== videoId) return cand
+        const updatedEvents = (cand.aligned_events || []).map(ev => {
+          if (ev.event_index !== eventIndex) return ev
+          return {
+            ...ev,
+            frame_id: newFrameId,
+            frame_stamp: Math.round(newTimestamp * 100) / 100,
+            timestamp_ms: Math.round(newTimestamp * 1000),
+          }
+        })
+        const subCode = newSubmissionCode || `${videoId}, ${updatedEvents.map(e => e.frame_id).join(', ')}`
+        return {
+          ...cand,
+          aligned_events: updatedEvents,
+          submission_code: subCode
+        }
+      })
+      const isTop1 = prev.selected_video_id === videoId
+      return {
+        ...prev,
+        primary_submission_code: isTop1 ? (newSubmissionCode || prev.primary_submission_code) : prev.primary_submission_code,
+        candidate_videos: updatedCandidates,
+        stage2_alignment: isTop1 ? {
+          ...prev.stage2_alignment,
+          aligned_events: updatedCandidates.find(c => c.video_id === videoId)?.aligned_events || prev.stage2_alignment?.aligned_events
+        } : prev.stage2_alignment
+      }
+    })
+  }, [])
+
+  // Chọn candidate và MỞ VIDEO XEM NGAY LẬP TỨC
+  const selectAndPlayCandidate = useCallback((candidate, index) => {
+    selectTrakeCandidate(candidate, index)
+    const firstEv = candidate.aligned_events?.[0]
+    const vUrl = firstEv?.video_url || `https://youtube.com/watch?v=${candidate.video_id}`
+    const startSec = Math.max(0, (firstEv?.frame_stamp || 0) - 2)
+    setYtUrl({
+      url: vUrl,
+      start: startSec,
+      video_id: candidate.video_id,
+      frame_id: firstEv?.frame_id,
+      fps: firstEv?.fps || 25,
+      frame_stamp: firstEv?.frame_stamp,
+      ocr_text: firstEv?.ocr_text,
+      asr_text: firstEv?.asr_text,
+      trakeEvents: candidate.aligned_events || [],
+      onAssignTrakeEvent: (evIdx, fId, stamp, code) => {
+        handleUpdateTrakeEvent(candidate.video_id, evIdx, fId, stamp, code)
+      },
+      onCopy: (code) => {
+        navigator.clipboard.writeText(code)
+        notepadAppend(code)
+        message.success(`✅ Đã copy + thêm vào Notepad: ${code}`)
+      }
+    })
+  }, [selectTrakeCandidate, handleUpdateTrakeEvent])
 
   const notepadDeleteRow = (idx) => {
     setNotepadLines(prev => prev.filter((_, i) => i !== idx))
@@ -291,7 +404,21 @@ export default function Jobs() {
     setKisLoading(true)
     setKisPage(1)
     try {
-      const mode = (kisOcrQuery.trim() || kisAsrQuery.trim()) ? 'hybrid' : 'text'
+      let mode = 'text'
+      const hasText = Boolean(kisQuery.trim())
+      const hasOcr = Boolean(kisOcrQuery.trim())
+      const hasAsr = Boolean(kisAsrQuery.trim())
+
+      if (!hasText && hasOcr && !hasAsr) {
+        mode = 'ocr'
+      } else if (!hasText && !hasOcr && hasAsr) {
+        mode = 'asr'
+      } else if (hasOcr || hasAsr) {
+        mode = 'hybrid'
+      } else {
+        mode = 'text'
+      }
+
       const excludeIds = getExcludeIds('kis')
       const payload = {
         top_k: Number(topK) || 50,
@@ -359,8 +486,8 @@ export default function Jobs() {
 
     const lines = rawText.split('\n').map(l => l.trim()).filter(Boolean)
 
-    // Pattern nhận diện prefix event: E1:, E2:, 1., 1), - sự kiện 1, * event 1
-    const EVENT_RE = /^(?:E\d+[:\.\)]\s*|\d+[:\.\)]\s*|-\s*(?:su kien|event)\s*\d+[:\.\)]?\s*|\*\s*)/i
+    // Pattern nhận diện prefix event linh hoạt: E1, E1:, Event 1, Sự kiện 1, 1., 1), v.v.
+    const EVENT_RE = /^(?:(?:E|Event|Sự kiện|Su kien)\s*\d+[:\.\-\)\s]\s*|\d+[:\.\)]\s*|-\s*(?:su kien|sự kiện|event)\s*\d*[:\.\)]?\s*|\*\s*)/i
 
     // Tách dòng là event descriptions
     const eventLines = []
@@ -400,38 +527,46 @@ export default function Jobs() {
     setTrakeParsed(parsed)
 
     if (parsed.events.length === 0) {
-      message.warning('Vui long nhap cac su kien! Dung format: E1: mo ta su kien 1, E2: mo ta su kien 2...')
+      message.warning('Vui lòng nhập các sự kiện! Dùng format: E1: mô tả sự kiện 1, E2: mô tả sự kiện 2...')
       return
     }
 
     setTrakeLoading(true)
     try {
+      const excludeVids = getExcludeIds('trake')
       const resp = await alignTRAKE({
         event_descriptions: parsed.events,
         overall_description: parsed.overall || undefined,
         ocr_query: trakeOcrQuery.trim() || undefined,
         asr_query: trakeAsrQuery.trim() || undefined,
-        top_k_videos: 8,
+        top_k_videos: 25,
         max_submissions: 100,
         model: model,
+        exclude_video_ids: excludeVids.length > 0 ? excludeVids : undefined,
       })
       const trakeData = resp.data || {}
       if (trakeData.ok === false) {
-        message.warning(trakeData.error || 'Khong tim thay video phu hop cho chuoi su kien.')
+        message.warning(trakeData.error || 'Không tìm thấy video phù hợp cho chuỗi sự kiện.')
         setTrakeResult(null)
       } else {
         setTrakeResult(trakeData)
+        setSelectedTrakeIdx(0)
+        if (trakeData.span_keyframes && trakeData.selected_video_id) {
+          setTrakeSpanCache(prev => ({ ...prev, [trakeData.selected_video_id]: trakeData.span_keyframes }))
+        }
         const aligned = trakeData.stage2_alignment?.aligned_events || []
         const norm = aligned.map(normalizeResult).filter(Boolean)
         setTrakeResults(norm)
-        message.success(`Da can chinh thanh cong ${parsed.events.length} su kien TRAKE!`)
+        const totalCandidates = trakeData.candidate_videos?.length || (aligned.length > 0 ? 1 : 0)
+        const excludedNotice = excludeVids.length > 0 ? ` (đã bỏ qua ${excludeVids.length} video bị ẩn)` : ''
+        message.success(`Đã căn chỉnh xong! Gợi ý ${totalCandidates} candidate videos${excludedNotice}!`)
       }
     } catch (err) {
-      message.error(err.response?.data?.detail || err.message || 'Loi khi goi API TRAKE')
+      message.error(err.response?.data?.detail || err.message || 'Lỗi khi gọi API TRAKE')
     } finally {
       setTrakeLoading(false)
     }
-  }, [trakeQuery, trakeOcrQuery, trakeAsrQuery, parseTrakeQuery, model])
+  }, [trakeQuery, trakeOcrQuery, trakeAsrQuery, parseTrakeQuery, model, trakeBlacklist])
 
   // ── Copy to Clipboard + Append to Notepad ─────────────────────────────────
   const copyClipboardByTask = (item) => {
@@ -440,7 +575,9 @@ export default function Jobs() {
       const ans = qaAnswers[item.point_id] !== undefined ? qaAnswers[item.point_id] : (qaUserAnswer || item.answer || '')
       text = `${item.video_id}, ${item.frame_id}, "${ans.trim()}"`
     } else if (taskType === 'trake') {
-      text = trakeResult?.submission?.submission_code || `${item.video_id}, ${item.frame_id}`
+      const candidateList = (trakeResult?.candidate_videos || []).filter(c => !trakeBlacklist.has(c.video_id))
+      const activeCand = candidateList[selectedTrakeIdx] || candidateList[0]
+      text = activeCand?.submission_code || trakeResult?.submission?.submission_code || `${item.video_id}, ${item.frame_id}`
     } else {
       // Default KIS
       text = `${item.video_id}, ${item.frame_id}`
@@ -457,29 +594,42 @@ export default function Jobs() {
   const pagedResults  = activeResults.slice((activePage - 1) * PAGE_SIZE, activePage * PAGE_SIZE)
 
   // ── BlacklistPanel Component ───────────────────────────────────────────────
-  const BlacklistPanel = taskType !== 'trake' && activeBlacklist.size > 0 ? (
+  const BlacklistPanel = activeBlacklist.size > 0 ? (
     <div className={styles.blacklistPanel}>
       <div className={styles.blacklistPanelHeader}>
         <div className={styles.blacklistPanelTitle}>
-          <span>🚫 Frame đã loại</span>
+          <span>{taskType === 'trake' ? '🚫 Video TRAKE đã ẩn' : '🚫 Frame đã loại'}</span>
           <span className={styles.blacklistBadge}>{activeBlacklist.size}</span>
           <span style={{ fontSize: '12px', fontWeight: 400, color: '#8c8c8c', marginLeft: 4 }}>
-            — Search lại để backend bỏ qua và tìm frame mới thay thế
+            {taskType === 'trake'
+              ? '— Các video này bị loại hoàn toàn khỏi đề xuất TRAKE'
+              : '— Search lại để backend bỏ qua và tìm frame mới thay thế'}
           </span>
         </div>
         <div className={styles.blacklistPanelActions}>
+          {taskType === 'trake' && (
+            <button
+              className={styles.blacklistHideAllBtn}
+              style={{ padding: '3px 10px', fontSize: '12px', background: '#e6f4ff', borderColor: '#91caff', color: '#0958d9' }}
+              onClick={doTrakeSearch}
+              disabled={trakeLoading}
+              title="Tìm kiếm lại với danh sách video loại trừ hiện tại"
+            >
+              🔄 Tìm lại không có video này
+            </button>
+          )}
           <button
             className={styles.blacklistToggleBtn}
             onClick={() => setBlExpanded(v => !v)}
           >
-            {blExpanded ? '▲ Ẩn danh sách' : '▼ Xem danh sách'}
+            {blExpanded ? '▲ Ẩn danh sách' : `▼ Xem danh sách (${activeBlacklist.size})`}
           </button>
           <button
             className={styles.blacklistResetBtn}
             onClick={() => clearBlacklist(activeBlacklist.size)}
-            title="Khôi phục tất cả frame và tìm lại trên toàn bộ"
+            title="Khôi phục tất cả và tìm lại trên toàn bộ"
           >
-            ↺ Reset toàn bộ
+            ↺ Khôi phục tất cả
           </button>
         </div>
       </div>
@@ -489,14 +639,14 @@ export default function Jobs() {
           {[...activeBlacklist.entries()].map(([key, info]) => (
             <div key={key} className={styles.blacklistItem}>
               <span className={styles.blacklistItemId}>
-                {info.video_id} #{info.frame_id}
+                {taskType === 'trake' ? `Video: ${info.video_id || key}` : `${info.video_id} #${info.frame_id}`}
               </span>
               <button
                 className={styles.blacklistRestoreBtn}
-                title="Khôi phục frame này"
+                title={taskType === 'trake' ? 'Bỏ ẩn video này' : 'Khôi phục frame này'}
                 onClick={() => {
                   removeFromBlacklist(key)
-                  message.success(`✅ Đã khôi phục: ${info.video_id} #${info.frame_id}`)
+                  message.success(`✅ Đã khôi phục: ${info.video_id || key}`)
                 }}
               >
                 ↺
@@ -1266,394 +1416,576 @@ export default function Jobs() {
           </div>
         )}
 
+        {/* ── TRAKE Blacklist Panel ── */}
+        {taskType === 'trake' && BlacklistPanel}
+
+        {/* ── TRAKE Loading Spinner ── */}
+        {taskType === 'trake' && trakeLoading && (
+          <div style={{ textAlign: 'center', padding: '60px 0' }}>
+            <Spin size="large" />
+            <div style={{ marginTop: '16px', color: '#1677ff', fontWeight: 'bold' }}>
+              Đang phân tích ngữ cảnh, căn chỉnh chuỗi sự kiện tuần tự & tìm kiếm candidate videos tối ưu...
+            </div>
+          </div>
+        )}
+
         {/* ── TRAKE DEDICATED SEQUENTIAL EVENT TIMELINE DASHBOARD ── */}
-        {taskType === 'trake' && trakeResult && trakeResult.ok && (
-          <div style={{
-            background: '#ffffff',
-            border: '1.5px solid #91caff',
-            borderRadius: '12px',
-            padding: '20px',
-            marginBottom: '24px',
-            boxShadow: '0 4px 16px rgba(22, 119, 255, 0.08)'
-          }}>
-            {/* TRAKE Header */}
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px', borderBottom: '1px solid #e6f4ff', paddingBottom: '12px', marginBottom: '16px' }}>
-              <div style={{ fontSize: '17px', fontWeight: 'bold', color: '#1677ff' }}>
-                KET QUA TRAKE
-              </div>
-              <Tag color="blue" style={{ fontSize: '13.5px', padding: '3px 12px', fontWeight: 'bold' }}>
-                Target Video: {trakeResult.stage1_retrieval?.selected_video_id || trakeResult.submission?.video_id}
-              </Tag>
-            </div>
+        {taskType === 'trake' && trakeResult && trakeResult.ok && (() => {
+          const candidateVideos = (trakeResult.candidate_videos || []).filter(c => !trakeBlacklist.has(c.video_id))
+          const activeCandidate = candidateVideos[selectedTrakeIdx] || candidateVideos[0] || (
+            trakeResult ? {
+              rank: 1,
+              video_id: trakeResult.selected_video_id || trakeResult.submission?.video_id,
+              score: 1.0,
+              span_seconds: trakeResult.stage2_alignment?.span_seconds || 0,
+              submission_code: trakeResult.submission?.submission_code,
+              aligned_events: trakeResult.stage2_alignment?.aligned_events || [],
+            } : null
+          )
+          const filteredCandidates = candidateVideos.filter(c =>
+            !trakeCandidateFilter.trim() || c.video_id.toLowerCase().includes(trakeCandidateFilter.trim().toLowerCase())
+          )
 
-            {/* Official BTC Submission Code Banner (English + Blue/White Theme) */}
-            <div style={{ background: '#f0f5ff', border: '1.5px dashed #adc6ff', padding: '12px 16px', borderRadius: '8px', marginBottom: '18px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px' }}>
-              <div>
-                <span style={{ fontSize: '13px', color: '#0958d9', fontWeight: 'bold', marginRight: '8px' }}>BTC SUBMISSION CODE (Format: video_id, f1, f2...):</span>
-                <code style={{ fontSize: '16px', color: '#1677ff', fontWeight: 'bold', fontFamily: 'monospace' }}>
-                  {trakeResult.submission?.submission_code}
-                </code>
-              </div>
-              <div style={{ display: 'flex', gap: '8px' }}>
+          if (!activeCandidate) {
+            return (
+              <div style={{
+                background: '#fff',
+                border: '1.5px solid #ffa39e',
+                borderRadius: '12px',
+                padding: '24px',
+                textAlign: 'center',
+                color: '#cf1322',
+                margin: '20px 0'
+              }}>
+                <div style={{ fontSize: '16px', fontWeight: 'bold', marginBottom: '8px' }}>
+                  🚫 Tất cả các candidate videos đều đã bị ẩn trong Blacklist!
+                </div>
+                <div style={{ fontSize: '13px', color: '#595959', marginBottom: '14px' }}>
+                  Bạn có thể bấm "Khôi phục tất cả" ở bảng phía trên để xem lại các video này, hoặc nhập thêm từ khóa OCR/ASR và tìm kiếm lại.
+                </div>
                 <button
-                  className={styles.btnAction}
-                  style={{ background: '#52c41a', color: '#fff', border: 'none', padding: '6px 14px', borderRadius: '6px', cursor: 'pointer', fontWeight: 'bold' }}
-                  onClick={() => {
-                    const code = trakeResult.submission?.submission_code
-                    if (code) {
-                      navigator.clipboard.writeText(code)
-                      notepadAppend(code)
-                      message.success(`✅ Đã copy + thêm vào Notepad: ${code}`)
-                    }
-                  }}
+                  style={{ background: '#1677ff', color: '#fff', border: 'none', padding: '6px 18px', borderRadius: '6px', cursor: 'pointer', fontWeight: 'bold' }}
+                  onClick={() => clearBlacklist(trakeBlacklist.size)}
                 >
-                  Copy Mã Nộp TRAKE
-                </button>
-                <button
-                  className={styles.btnAction}
-                  style={{ background: '#1677ff', color: '#fff', border: 'none', padding: '6px 14px', borderRadius: '6px', cursor: 'pointer', fontWeight: 'bold' }}
-                  onClick={() => {
-                    setAnsInf({
-                      type: 'trake',
-                      video_id: trakeResult.submission.video_id,
-                      submission_code: trakeResult.submission.submission_code,
-                      frames: trakeResult.stage2_alignment?.aligned_events?.map(e => e.frame_id) || []
-                    })
-                    setAnsOpen(true)
-                  }}
-                >
-                  Submit TRAKE
-                </button>
-                <button
-                  className={styles.btnAction}
-                  style={{ background: '#0958d9', color: '#fff', border: 'none', padding: '6px 14px', borderRadius: '6px', cursor: 'pointer' }}
-                  onClick={() => setShowPortfolio(!showPortfolio)}
-                >
-                  {showPortfolio ? 'Hide 100 Portfolio' : 'View 100 Portfolio (R@k)'}
+                  ↺ Khôi phục toàn bộ {trakeBlacklist.size} video đã ẩn
                 </button>
               </div>
-            </div>
+            )
+          }
 
-            {/* Sequential Event Timeline Cards Flow (Hàng ngang nối nhau) */}
-            <div style={{
-              display: 'grid',
-              gridTemplateColumns: `repeat(${trakeResult.stage2_alignment?.aligned_events?.length || 4}, 1fr)`,
-              gap: '14px',
-              overflowX: 'auto',
-              paddingBottom: '10px'
-            }}>
-              {trakeResult.stage2_alignment?.aligned_events?.map((ev, idx) => {
-                const imgUrl = makeImageUrl(ev)
-                return (
-                  <div key={idx} style={{
-                    background: '#ffffff',
-                    border: '1.5px solid #d9e8ff',
-                    borderRadius: '10px',
-                    overflow: 'hidden',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    boxShadow: '0 2px 6px rgba(0,0,0,0.04)'
-                  }}>
-                    {/* Event Header */}
-                    <div style={{ background: '#1677ff', color: '#fff', padding: '6px 12px', fontWeight: 'bold', fontSize: '13px', display: 'flex', justifyContent: 'space-between' }}>
-                      <span>Event {ev.event_index}</span>
-                      <span style={{ fontSize: '11.5px', background: 'rgba(255,255,255,0.25)', padding: '1px 6px', borderRadius: '4px' }}>
-                        {(ev.similarity_score * 100).toFixed(1)}%
+          const currentSpanKeyframes = trakeSpanCache[activeCandidate.video_id] || (activeCandidate.video_id === trakeResult.selected_video_id ? trakeResult.span_keyframes : [])
+
+          return (
+            <div>
+              {/* ── 1. CANDIDATE VIDEOS SELECTOR GRID (GỢI Ý TỐI ĐA 50 VIDEOS) ── */}
+              {candidateVideos.length > 0 && (
+                <div style={{
+                  background: '#ffffff',
+                  border: '1.5px solid #d9e8ff',
+                  borderRadius: '12px',
+                  padding: '16px 20px',
+                  marginBottom: '20px',
+                  boxShadow: '0 2px 10px rgba(0, 0, 0, 0.04)'
+                }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px', marginBottom: '14px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <span style={{ fontSize: '15.5px', fontWeight: 'bold', color: '#0958d9' }}>
+                        🎯 Danh Sách {candidateVideos.length} Candidate Videos Đề Xuất
                       </span>
-                    </div>
-
-                    {/* Thumbnail */}
-                    <div style={{ height: '140px', background: '#f0f0f0', position: 'relative' }}>
-                      {imgUrl ? (
-                        <img
-                          src={imgUrl}
-                          alt=""
-                          style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-                          onError={e => { e.currentTarget.style.display = 'none' }}
-                        />
-                      ) : (
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', color: '#8c8c8c' }}>
-                          {ev.video_id}
-                        </div>
-                      )}
-                      <span style={{
-                        position: 'absolute',
-                        bottom: '6px',
-                        right: '6px',
-                        background: 'rgba(0,0,0,0.7)',
-                        color: '#fff',
-                        fontSize: '11px',
-                        padding: '2px 6px',
-                        borderRadius: '4px'
-                      }}>
-                        {formatTime(ev.frame_stamp)}
-                      </span>
-                    </div>
-
-                    {/* Event Details */}
-                    <div style={{ padding: '10px 12px', flex: 1, display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                      <div style={{ fontSize: '12.5px', color: '#262626', fontWeight: '500', minHeight: '36px' }}>
-                        "{ev.event_description}"
-                      </div>
-                      <div style={{ background: '#e6f7ff', padding: '4px 8px', borderRadius: '4px', fontSize: '12px', color: '#0958d9', display: 'flex', justifyContent: 'space-between' }}>
-                        <span>Frame: <strong>{ev.frame_id}</strong></span>
-                        <span>{ev.frame_stamp}s ({ev.timestamp_ms}ms)</span>
-                      </div>
-                      {ev.ocr_text && (
-                        <div style={{ fontSize: '11px', color: '#0958d9', background: '#f0f5ff', padding: '4px 6px', borderRadius: '4px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={ev.ocr_text}>
-                          OCR: {ev.ocr_text}
-                        </div>
+                      <Tag color="blue" style={{ fontWeight: 'bold' }}>
+                        Top {candidateVideos.length}
+                      </Tag>
+                      {trakeBlacklist.size > 0 && (
+                        <Tag color="red" style={{ fontWeight: 'bold' }}>
+                          {trakeBlacklist.size} video đã ẩn
+                        </Tag>
                       )}
                     </div>
 
-                    {/* Card Footer Actions */}
-                    <div style={{ padding: '8px 12px', background: '#f5f5f5', borderTop: '1px solid #f0f0f0', display: 'flex', gap: '6px' }}>
-                      {ev.video_url && (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                      <input
+                        style={{
+                          height: '32px',
+                          padding: '0 10px',
+                          fontSize: '12.5px',
+                          border: '1px solid #d9d9d9',
+                          borderRadius: '6px',
+                          outline: 'none',
+                          minWidth: '200px'
+                        }}
+                        placeholder="Lọc Video ID (VD: L26_V...)"
+                        value={trakeCandidateFilter}
+                        onChange={e => setTrakeCandidateFilter(e.target.value)}
+                      />
+                      {trakeCandidateFilter && (
                         <button
-                          style={{ flex: 1, padding: '4px 0', fontSize: '11.5px', background: '#1677ff', color: '#fff', border: 'none', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold' }}
-                          onClick={() => setYtUrl({
-                            url: ev.video_url,
-                            start: Math.max(0, (ev.frame_stamp || 0) - 2),
-                            video_id: ev.video_id,
-                            frame_id: ev.frame_id,
-                            fps: ev.fps,
-                            frame_stamp: ev.frame_stamp,
-                            ocr_text: ev.ocr_text,
-                            asr_text: ev.asr_text,
-                            onCopy: (code) => {
-                              navigator.clipboard.writeText(code)
-                              notepadAppend(code)
-                              message.success(`✅ Đã copy + thêm vào Notepad: ${code}`)
-                            }
-                          })}
+                          style={{ background: 'none', border: 'none', color: '#8c8c8c', cursor: 'pointer', fontSize: '12px' }}
+                          onClick={() => setTrakeCandidateFilter('')}
                         >
-                          Play Video
+                          ✕ Xóa lọc
                         </button>
                       )}
-                      <button
-                        style={{ flex: 1, padding: '4px 0', fontSize: '11.5px', background: '#fff', border: '1px solid #adc6ff', color: '#1677ff', borderRadius: '4px', cursor: 'pointer', fontWeight: '500' }}
-                        onClick={() => {
-                          setSelectedFrame(ev)
-                          setInforOpen(true)
-                        }}
-                      >
-                        Details
-                      </button>
                     </div>
                   </div>
-                )
-              })}
-            </div>
 
-            {/* ── TOÀN DẢI DÒNG THỜI GIAN SỰ KIỆN: [E1 - 15 frames ... EN + 15 frames] (KÈM TOÀN BỘ KEYFRAMES Ở KHOẢNG GIỮA) ── */}
-            {trakeResult.span_keyframes && trakeResult.span_keyframes.length > 0 && (
-              <div style={{
-                marginTop: '20px',
-                background: '#fcfcfc',
-                border: '1.5px solid #d9e8ff',
-                borderRadius: '10px',
-                padding: '16px',
-                boxShadow: 'inset 0 1px 4px rgba(0,0,0,0.02)'
-              }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px', flexWrap: 'wrap', gap: '8px' }}>
-                  <div style={{ fontSize: '14.5px', fontWeight: 'bold', color: '#0958d9', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <span>🎞️ Dòng thời gian toàn cảnh: [E1 - 15 frames ... EN + 15 frames]</span>
-                    <span style={{ fontSize: '13px', fontWeight: 'normal', color: '#595959' }}>
-                      (Tổng cộng <strong>{trakeResult.span_keyframes.length}</strong> keyframes liên tục trong video {trakeResult.submission?.video_id})
-                    </span>
+                  <div style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))',
+                    gap: '12px',
+                    maxHeight: '340px',
+                    overflowY: 'auto',
+                    paddingRight: '4px'
+                  }}>
+                    {filteredCandidates.map((cand, idx) => {
+                      const isSelected = activeCandidate?.video_id === cand.video_id
+                      return (
+                        <div
+                          key={cand.video_id}
+                          style={{
+                            background: isSelected ? '#e6f4ff' : '#fafafa',
+                            border: isSelected ? '2px solid #1677ff' : '1px solid #e8e8e8',
+                            borderRadius: '8px',
+                            padding: '10px 12px',
+                            cursor: 'pointer',
+                            transition: 'all 0.2s ease',
+                            boxShadow: isSelected ? '0 2px 8px rgba(22, 119, 255, 0.25)' : 'none',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: '8px'
+                          }}
+                          onClick={() => selectAndPlayCandidate(cand, idx)}
+                        >
+                          {/* Header: Rank, Video ID, Score, Span */}
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                              <span style={{
+                                background: isSelected ? '#1677ff' : '#8c8c8c',
+                                color: '#fff',
+                                fontSize: '11px',
+                                fontWeight: 'bold',
+                                padding: '1px 6px',
+                                borderRadius: '4px'
+                              }}>
+                                #{cand.rank || (idx + 1)}
+                              </span>
+                              <span style={{ fontWeight: 'bold', fontSize: '13.5px', color: isSelected ? '#1677ff' : '#262626' }}>
+                                {cand.video_id}
+                              </span>
+                              {isSelected && (
+                                <Tag color="blue" style={{ fontSize: '10.5px', margin: 0, padding: '0 4px' }}>Đang chọn</Tag>
+                              )}
+                              {cand.has_ocr_match && (
+                                <Tag color="cyan" style={{ fontSize: '10px', margin: 0, padding: '0 3px' }}>🏷️ OCR Khớp</Tag>
+                              )}
+                              {cand.has_asr_match && (
+                                <Tag color="green" style={{ fontSize: '10px', margin: 0, padding: '0 3px' }}>🎙️ ASR Khớp</Tag>
+                              )}
+                            </div>
+                            <div style={{ fontSize: '11.5px', color: '#595959', textAlign: 'right' }}>
+                              <span>{(cand.score * 100).toFixed(0)}%</span> · <span style={{ color: '#0958d9', fontWeight: 'bold' }}>{cand.span_seconds}s</span>
+                            </div>
+                          </div>
+
+                          {/* Mini thumbnails preview */}
+                          {cand.aligned_events && cand.aligned_events.length > 0 && (
+                            <div style={{ display: 'flex', gap: '4px', overflowX: 'hidden' }}>
+                              {cand.aligned_events.map((ev, eIdx) => {
+                                const evImg = makeImageUrl(ev)
+                                return (
+                                  <div
+                                    key={eIdx}
+                                    style={{
+                                      flex: 1,
+                                      height: '42px',
+                                      background: '#e8e8e8',
+                                      borderRadius: '4px',
+                                      overflow: 'hidden',
+                                      position: 'relative'
+                                    }}
+                                    title={`E${ev.event_index}: Frame #${ev.frame_id} (${ev.frame_stamp}s)`}
+                                  >
+                                    {evImg ? (
+                                      <img
+                                        src={evImg}
+                                        alt=""
+                                        style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                                        onError={e => { e.currentTarget.style.display = 'none' }}
+                                      />
+                                    ) : null}
+                                    <span style={{
+                                      position: 'absolute',
+                                      top: '1px',
+                                      left: '2px',
+                                      background: 'rgba(0,0,0,0.65)',
+                                      color: '#fff',
+                                      fontSize: '9px',
+                                      padding: '0 3px',
+                                      borderRadius: '2px'
+                                    }}>
+                                      E{ev.event_index}
+                                    </span>
+                                  </div>
+                                )
+                              })}
+                            </div>
+                          )}
+
+                          {/* Actions: Chọn & Mở Xem, Copy, Ẩn */}
+                          <div style={{ display: 'flex', gap: '6px', alignItems: 'center', marginTop: '2px' }} onClick={e => e.stopPropagation()}>
+                            <button
+                              style={{
+                                flex: 1,
+                                padding: '6px 0',
+                                fontSize: '11.5px',
+                                fontWeight: 'bold',
+                                background: isSelected ? '#0958d9' : '#1677ff',
+                                color: '#fff',
+                                border: 'none',
+                                borderRadius: '4px',
+                                cursor: 'pointer',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                gap: '4px',
+                                boxShadow: '0 2px 5px rgba(22, 119, 255, 0.3)'
+                              }}
+                              onClick={() => selectAndPlayCandidate(cand, idx)}
+                              title="Chọn video này và mở ngay trình phát video lên màn hình"
+                            >
+                              ▶ {isSelected ? 'Đang xem · Mở Video' : 'Chọn & Xem Video'}
+                            </button>
+                            <button
+                              style={{
+                                padding: '4px 8px',
+                                fontSize: '11px',
+                                background: '#f6ffed',
+                                color: '#389e0d',
+                                border: '1px solid #b7eb8f',
+                                borderRadius: '4px',
+                                cursor: 'pointer',
+                                fontWeight: '500'
+                              }}
+                              title="Copy mã nộp BTC và thêm vào Notepad"
+                              onClick={() => {
+                                navigator.clipboard.writeText(cand.submission_code)
+                                notepadAppend(cand.submission_code)
+                                message.success(`✅ Đã copy + thêm vào Notepad: ${cand.submission_code}`)
+                              }}
+                            >
+                              📋 Copy
+                            </button>
+                            <button
+                              style={{
+                                padding: '4px 8px',
+                                fontSize: '11px',
+                                background: '#fff1f0',
+                                color: '#cf1322',
+                                border: '1px solid #ffa39e',
+                                borderRadius: '4px',
+                                cursor: 'pointer',
+                                fontWeight: 'bold'
+                              }}
+                              title={`Ẩn video ${cand.video_id} khỏi đề xuất TRAKE`}
+                              onClick={() => {
+                                addToBlacklist({ video_id: cand.video_id })
+                                const remaining = candidateVideos.filter(c => c.video_id !== cand.video_id)
+                                if (remaining.length > 0) {
+                                  selectTrakeCandidate(remaining[0], 0)
+                                }
+                              }}
+                            >
+                              🚫 Ẩn
+                            </button>
+                          </div>
+                        </div>
+                      )
+                    })}
                   </div>
-                  <Tag color="geekblue" style={{ fontWeight: 'bold' }}>Bao gồm 100% Keyframes ở giữa các Events</Tag>
+                </div>
+              )}
+
+              {/* ── 2. ACTIVE VIDEO FOCUS TIMELINE DASHBOARD ── */}
+              <div style={{
+                background: '#ffffff',
+                border: '1.5px solid #91caff',
+                borderRadius: '12px',
+                padding: '20px',
+                marginBottom: '24px',
+                boxShadow: '0 4px 16px rgba(22, 119, 255, 0.08)'
+              }}>
+                {/* Active Video Header */}
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px', borderBottom: '1px solid #e6f4ff', paddingBottom: '12px', marginBottom: '16px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                    <div style={{ fontSize: '17px', fontWeight: 'bold', color: '#1677ff' }}>
+                      CHI TIẾT CHUỖI SỰ KIỆN TRAKE
+                    </div>
+                    <Tag color="blue" style={{ fontSize: '13.5px', padding: '3px 12px', fontWeight: 'bold' }}>
+                      Target Video: {activeCandidate.video_id} (Rank #{activeCandidate.rank || (selectedTrakeIdx + 1)})
+                    </Tag>
+                    <Tag color="cyan" style={{ fontSize: '12.5px', padding: '2px 8px', fontWeight: 'bold' }}>
+                      Khoảng cách E1→EN: {activeCandidate.span_seconds}s
+                    </Tag>
+                  </div>
+
+                  <button
+                    style={{
+                      background: '#fff1f0',
+                      color: '#cf1322',
+                      border: '1.5px solid #ffa39e',
+                      borderRadius: '6px',
+                      padding: '5px 14px',
+                      fontSize: '12px',
+                      fontWeight: 'bold',
+                      cursor: 'pointer'
+                    }}
+                    onClick={() => {
+                      addToBlacklist({ video_id: activeCandidate.video_id })
+                      const remaining = candidateVideos.filter(c => c.video_id !== activeCandidate.video_id)
+                      if (remaining.length > 0) {
+                        selectTrakeCandidate(remaining[0], 0)
+                      }
+                    }}
+                  >
+                    🚫 Ẩn video {activeCandidate.video_id} này
+                  </button>
                 </div>
 
+                {/* Official BTC Submission Code Banner */}
+                <div style={{ background: '#f0f5ff', border: '1.5px dashed #adc6ff', padding: '12px 16px', borderRadius: '8px', marginBottom: '18px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px' }}>
+                  <div>
+                    <span style={{ fontSize: '13px', color: '#0958d9', fontWeight: 'bold', marginRight: '8px' }}>BTC SUBMISSION CODE:</span>
+                    <code style={{ fontSize: '16px', color: '#1677ff', fontWeight: 'bold', fontFamily: 'monospace' }}>
+                      {activeCandidate.submission_code}
+                    </code>
+                  </div>
+                  <div style={{ display: 'flex', gap: '8px' }}>
+                    <button
+                      className={styles.btnAction}
+                      style={{ background: '#52c41a', color: '#fff', border: 'none', padding: '6px 14px', borderRadius: '6px', cursor: 'pointer', fontWeight: 'bold' }}
+                      onClick={() => {
+                        const code = activeCandidate.submission_code
+                        if (code) {
+                          navigator.clipboard.writeText(code)
+                          notepadAppend(code)
+                          message.success(`✅ Đã copy + thêm vào Notepad: ${code}`)
+                        }
+                      }}
+                    >
+                      Copy Mã Nộp TRAKE
+                    </button>
+                    <button
+                      className={styles.btnAction}
+                      style={{ background: '#1677ff', color: '#fff', border: 'none', padding: '6px 14px', borderRadius: '6px', cursor: 'pointer', fontWeight: 'bold' }}
+                      onClick={() => {
+                        setAnsInf({
+                          type: 'trake',
+                          video_id: activeCandidate.video_id,
+                          submission_code: activeCandidate.submission_code,
+                          frames: activeCandidate.aligned_events?.map(e => e.frame_id) || []
+                        })
+                        setAnsOpen(true)
+                      }}
+                    >
+                      Submit TRAKE
+                    </button>
+                    <button
+                      className={styles.btnAction}
+                      style={{ background: '#0958d9', color: '#fff', border: 'none', padding: '6px 14px', borderRadius: '6px', cursor: 'pointer' }}
+                      onClick={() => setShowPortfolio(!showPortfolio)}
+                    >
+                      {showPortfolio ? 'Hide 100 Portfolio' : 'View 100 Portfolio (R@k)'}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Sequential Event Timeline Cards Flow (Hàng ngang nối nhau) */}
                 <div style={{
-                  display: 'flex',
-                  gap: '12px',
+                  display: 'grid',
+                  gridTemplateColumns: `repeat(${activeCandidate.aligned_events?.length || 4}, 1fr)`,
+                  gap: '14px',
                   overflowX: 'auto',
-                  paddingBottom: '12px',
-                  paddingTop: '4px'
+                  paddingBottom: '10px'
                 }}>
-                  {trakeResult.span_keyframes.map((kf, kIdx) => {
-                    const kImgUrl = makeImageUrl(kf)
-                    const isAnchor = kf.is_event_anchor
+                  {activeCandidate.aligned_events?.map((ev, idx) => {
+                    const imgUrl = makeImageUrl(ev)
                     return (
-                      <div
-                        key={kIdx}
-                        style={{
-                          minWidth: '160px',
-                          maxWidth: '160px',
-                          background: '#ffffff',
-                          border: isAnchor ? '2px solid #52c41a' : '1px solid #e8e8e8',
-                          borderRadius: '8px',
-                          overflow: 'hidden',
-                          flexShrink: 0,
-                          boxShadow: isAnchor ? '0 0 10px rgba(82, 196, 26, 0.35)' : 'none',
-                          transition: 'transform 0.15s'
-                        }}
-                      >
-                        <div style={{ height: '95px', background: '#000000', position: 'relative' }}>
-                          {kImgUrl ? (
+                      <div key={idx} style={{
+                        background: '#ffffff',
+                        border: '1.5px solid #d9e8ff',
+                        borderRadius: '10px',
+                        overflow: 'hidden',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        boxShadow: '0 2px 6px rgba(0,0,0,0.04)'
+                      }}>
+                        {/* Event Header */}
+                        <div style={{ background: '#1677ff', color: '#fff', padding: '6px 12px', fontWeight: 'bold', fontSize: '13px', display: 'flex', justifyContent: 'space-between' }}>
+                          <span>Event {ev.event_index}</span>
+                          <span style={{ fontSize: '11.5px', background: 'rgba(255,255,255,0.25)', padding: '1px 6px', borderRadius: '4px' }}>
+                            {(ev.similarity_score * 100).toFixed(1)}%
+                          </span>
+                        </div>
+
+                        {/* Thumbnail */}
+                        <div style={{ height: '140px', background: '#f0f0f0', position: 'relative' }}>
+                          {imgUrl ? (
                             <img
-                              src={kImgUrl}
+                              src={imgUrl}
                               alt=""
                               style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                               onError={e => { e.currentTarget.style.display = 'none' }}
                             />
                           ) : (
-                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', color: '#fff', fontSize: '11px' }}>
-                              Frame #{kf.frame_id}
+                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', color: '#8c8c8c' }}>
+                              {ev.video_id}
                             </div>
                           )}
                           <span style={{
                             position: 'absolute',
-                            bottom: '3px',
-                            right: '3px',
-                            background: 'rgba(0,0,0,0.75)',
-                            color: '#ffffff',
-                            fontSize: '10px',
-                            padding: '1px 5px',
-                            borderRadius: '3px'
+                            bottom: '6px',
+                            right: '6px',
+                            background: 'rgba(0,0,0,0.7)',
+                            color: '#fff',
+                            fontSize: '11px',
+                            padding: '2px 6px',
+                            borderRadius: '4px'
                           }}>
-                            {formatTime(kf.frame_stamp)}
+                            {formatTime(ev.frame_stamp)}
                           </span>
-                          {isAnchor && (
-                            <span style={{
-                              position: 'absolute',
-                              top: '3px',
-                              left: '3px',
-                              background: '#52c41a',
-                              color: '#ffffff',
-                              fontSize: '10px',
-                              fontWeight: 'bold',
-                              padding: '1px 6px',
-                              borderRadius: '3px'
-                            }}>
-                              EVENT
-                            </span>
+                        </div>
+
+                        {/* Event Details */}
+                        <div style={{ padding: '10px 12px', flex: 1, display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                          <div style={{ fontSize: '12.5px', color: '#262626', fontWeight: '500', minHeight: '36px' }}>
+                            "{ev.event_description}"
+                          </div>
+                          <div style={{ background: '#e6f7ff', padding: '4px 8px', borderRadius: '4px', fontSize: '12px', color: '#0958d9', display: 'flex', justifyContent: 'space-between' }}>
+                            <span>Frame: <strong>{ev.frame_id}</strong></span>
+                            <span>{ev.frame_stamp}s ({ev.timestamp_ms}ms)</span>
+                          </div>
+                          {ev.ocr_text && (
+                            <div style={{ fontSize: '11px', color: '#0958d9', background: '#f0f5ff', padding: '4px 6px', borderRadius: '4px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={ev.ocr_text}>
+                              OCR: {ev.ocr_text}
+                            </div>
                           )}
                         </div>
 
-                        <div style={{ padding: '6px 8px', fontSize: '11.5px' }}>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                            <span style={{ fontWeight: 'bold', color: '#1677ff' }}>#{kf.frame_id}</span>
-                            <span style={{ color: '#8c8c8c', fontSize: '10.5px' }}>{kf.frame_stamp}s</span>
-                          </div>
-                          {kf.ocr_text && (
-                            <div style={{ fontSize: '10.5px', color: '#0958d9', marginTop: '3px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={kf.ocr_text}>
-                              OCR: {kf.ocr_text}
-                            </div>
-                          )}
-
-                          <div style={{ display: 'flex', gap: '4px', marginTop: '6px' }}>
-                            {kf.video_url && (
-                              <button
-                                style={{ flex: 1, padding: '3px 0', fontSize: '10.5px', background: '#1677ff', color: '#ffffff', border: 'none', borderRadius: '3px', cursor: 'pointer', fontWeight: 'bold' }}
-                                onClick={() => setYtUrl({
-                                  url: kf.video_url,
-                                  start: Math.max(0, (kf.frame_stamp || 0) - 2),
-                                  video_id: kf.video_id,
-                                  frame_id: kf.frame_id,
-                                  fps: kf.fps,
-                                  frame_stamp: kf.frame_stamp,
-                                  ocr_text: kf.ocr_text,
-                                  onCopy: (code) => {
-                                    navigator.clipboard.writeText(code)
-                                    notepadAppend(code)
-                                    message.success(`✅ Đã copy + thêm vào Notepad: ${code}`)
-                                  }
-                                })}
-                              >
-                                Play
-                              </button>
-                            )}
+                        {/* Card Footer Actions */}
+                        <div style={{ padding: '8px 12px', background: '#f5f5f5', borderTop: '1px solid #f0f0f0', display: 'flex', gap: '6px' }}>
+                          {ev.video_url && (
                             <button
-                              style={{ flex: 1, padding: '3px 0', fontSize: '10.5px', background: '#52c41a', color: '#ffffff', border: 'none', borderRadius: '3px', cursor: 'pointer', fontWeight: 'bold' }}
-                              onClick={() => {
-                                const code = `${kf.video_id}, ${kf.frame_id}`
-                                navigator.clipboard.writeText(code)
-                                notepadAppend(code)
-                                message.success(`✅ Đã copy + thêm vào Notepad: ${code}`)
-                              }}
+                              style={{ flex: 1, padding: '4px 0', fontSize: '11.5px', background: '#1677ff', color: '#fff', border: 'none', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold' }}
+                              onClick={() => setYtUrl({
+                                url: ev.video_url,
+                                start: Math.max(0, (ev.frame_stamp || 0) - 2),
+                                video_id: ev.video_id,
+                                frame_id: ev.frame_id,
+                                fps: ev.fps,
+                                frame_stamp: ev.frame_stamp,
+                                ocr_text: ev.ocr_text,
+                                asr_text: ev.asr_text,
+                                trakeEvents: activeCandidate?.aligned_events || [],
+                                onAssignTrakeEvent: (evIdx, fId, stamp, code) => {
+                                  handleUpdateTrakeEvent(activeCandidate?.video_id || ev.video_id, evIdx, fId, stamp, code)
+                                },
+                                onCopy: (code) => {
+                                  navigator.clipboard.writeText(code)
+                                  notepadAppend(code)
+                                  message.success(`✅ Đã copy + thêm vào Notepad: ${code}`)
+                                }
+                              })}
                             >
-                              Copy
+                              Play Video
                             </button>
-                          </div>
+                          )}
+                          <button
+                            style={{ flex: 1, padding: '4px 0', fontSize: '11.5px', background: '#fff', border: '1px solid #adc6ff', color: '#1677ff', borderRadius: '4px', cursor: 'pointer', fontWeight: '500' }}
+                            onClick={() => {
+                              setSelectedFrame(ev)
+                              setInforOpen(true)
+                            }}
+                          >
+                            Details
+                          </button>
                         </div>
                       </div>
                     )
                   })}
                 </div>
-              </div>
-            )}
 
-            {/* Collapsible 100 Variations Portfolio Table */}
-            {showPortfolio && trakeResult.submission?.all_submissions && (
-              <div style={{ marginTop: '20px', borderTop: '1px solid #e6f4ff', paddingTop: '16px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '10px', flexWrap: 'wrap', gap: '8px' }}>
-                  <div style={{ fontSize: '15px', fontWeight: 'bold', color: '#1f1f1f' }}>
-                    DANH SACH 100 BIEN THE NOP BAI (PORTFOLIO VARIATIONS — TOI UU FINAL SCORE R@k):
+
+
+                {/* Collapsible 100 Variations Portfolio Table */}
+                {showPortfolio && trakeResult.submission?.all_submissions && (
+                  <div style={{ marginTop: '20px', borderTop: '1px solid #e6f4ff', paddingTop: '16px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '10px', flexWrap: 'wrap', gap: '8px' }}>
+                      <div style={{ fontSize: '15px', fontWeight: 'bold', color: '#1f1f1f' }}>
+                        DANH SÁCH 100 BIẾN THỂ NỘP BÀI (PORTFOLIO VARIATIONS — TỐI ƯU FINAL SCORE R@k):
+                      </div>
+                      <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+                        <button
+                          style={{ background: '#1677ff', color: '#fff', border: 'none', padding: '4px 12px', borderRadius: '4px', fontSize: '12px', cursor: 'pointer', fontWeight: 'bold' }}
+                          onClick={() => {
+                            const top10 = trakeResult.submission.all_submissions.slice(0, 10)
+                            top10.forEach(s => notepadAppend(s.submission_code))
+                            message.success(`✅ Đã thêm Top 10 biến thể TRAKE vào bảng Notepad!`)
+                          }}
+                        >
+                          + Thêm Top 10 vào Notepad
+                        </button>
+                        <button
+                          style={{ background: '#722ed1', color: '#fff', border: 'none', padding: '4px 12px', borderRadius: '4px', fontSize: '12px', cursor: 'pointer', fontWeight: 'bold' }}
+                          onClick={() => {
+                            trakeResult.submission.all_submissions.forEach(s => notepadAppend(s.submission_code))
+                            message.success(`✅ Đã thêm tất cả ${trakeResult.submission.all_submissions.length} biến thể vào bảng Notepad!`)
+                          }}
+                        >
+                          + Thêm tất cả vào Notepad
+                        </button>
+                        <Tag color="blue">{trakeResult.submission.portfolio_strategy}</Tag>
+                      </div>
+                    </div>
+                    <div style={{ maxHeight: '280px', overflowY: 'auto', border: '1px solid #d9d9d9', borderRadius: '6px' }}>
+                      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px', textAlign: 'left' }}>
+                        <thead style={{ background: '#fafafa', borderBottom: '1px solid #d9d9d9', position: 'sticky', top: 0 }}>
+                          <tr>
+                            <th style={{ padding: '8px 12px', width: '60px' }}>Rank</th>
+                            <th style={{ padding: '8px 12px' }}>Mã Nộp Chuẩn BTC (&lt;video_id&gt;, &lt;f1&gt;, &lt;f2&gt;, ...)</th>
+                            <th style={{ padding: '8px 12px', width: '140px' }}>Confidence Score</th>
+                            <th style={{ padding: '8px 12px', width: '100px', textAlign: 'center' }}>Thao tác</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {trakeResult.submission.all_submissions.map((sub, sIdx) => (
+                            <tr key={sIdx} style={{ borderBottom: '1px solid #f0f0f0', background: sIdx === 0 ? '#f0f5ff' : '#fff' }}>
+                              <td style={{ padding: '8px 12px', fontWeight: sIdx === 0 ? 'bold' : 'normal' }}>#{sIdx + 1}</td>
+                              <td style={{ padding: '8px 12px', fontFamily: 'monospace', color: '#1677ff', fontWeight: sIdx === 0 ? 'bold' : 'normal' }}>
+                                {sub.submission_code}
+                              </td>
+                              <td style={{ padding: '8px 12px', color: '#8c8c8c' }}>{sub.confidence_score}</td>
+                              <td style={{ padding: '8px 12px', textAlign: 'center' }}>
+                                <button
+                                  style={{ background: '#52c41a', color: '#fff', border: 'none', padding: '3px 8px', borderRadius: '4px', fontSize: '11px', cursor: 'pointer', fontWeight: 'bold' }}
+                                  onClick={() => {
+                                    navigator.clipboard.writeText(sub.submission_code)
+                                    notepadAppend(sub.submission_code)
+                                    message.success(`✅ Đã copy Rank #${sIdx + 1} + thêm vào bảng: ${sub.submission_code}`)
+                                  }}
+                                >
+                                  Copy
+                                </button>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
                   </div>
-                  <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
-                    <button
-                      style={{ background: '#1677ff', color: '#fff', border: 'none', padding: '4px 12px', borderRadius: '4px', fontSize: '12px', cursor: 'pointer', fontWeight: 'bold' }}
-                      onClick={() => {
-                        const top10 = trakeResult.submission.all_submissions.slice(0, 10)
-                        top10.forEach(s => notepadAppend(s.submission_code))
-                        message.success(`✅ Đã thêm Top 10 biến thể TRAKE vào bảng Notepad!`)
-                      }}
-                    >
-                      + Thêm Top 10 vào Notepad
-                    </button>
-                    <button
-                      style={{ background: '#722ed1', color: '#fff', border: 'none', padding: '4px 12px', borderRadius: '4px', fontSize: '12px', cursor: 'pointer', fontWeight: 'bold' }}
-                      onClick={() => {
-                        trakeResult.submission.all_submissions.forEach(s => notepadAppend(s.submission_code))
-                        message.success(`✅ Đã thêm tất cả ${trakeResult.submission.all_submissions.length} biến thể vào bảng Notepad!`)
-                      }}
-                    >
-                      + Thêm tất cả vào Notepad
-                    </button>
-                    <Tag color="blue">{trakeResult.submission.portfolio_strategy}</Tag>
-                  </div>
-                </div>
-                <div style={{ maxHeight: '280px', overflowY: 'auto', border: '1px solid #d9d9d9', borderRadius: '6px' }}>
-                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px', textAlign: 'left' }}>
-                    <thead style={{ background: '#fafafa', borderBottom: '1px solid #d9d9d9', position: 'sticky', top: 0 }}>
-                      <tr>
-                        <th style={{ padding: '8px 12px', width: '60px' }}>Rank</th>
-                        <th style={{ padding: '8px 12px' }}>Ma Nop Chuan BTC (&lt;video_id&gt;, &lt;f1&gt;, &lt;f2&gt;, ...)</th>
-                        <th style={{ padding: '8px 12px', width: '140px' }}>Confidence Score</th>
-                        <th style={{ padding: '8px 12px', width: '100px', textAlign: 'center' }}>Thao tac</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {trakeResult.submission.all_submissions.map((sub, sIdx) => (
-                        <tr key={sIdx} style={{ borderBottom: '1px solid #f0f0f0', background: sIdx === 0 ? '#f0f5ff' : '#fff' }}>
-                          <td style={{ padding: '8px 12px', fontWeight: sIdx === 0 ? 'bold' : 'normal' }}>#{sIdx + 1}</td>
-                          <td style={{ padding: '8px 12px', fontFamily: 'monospace', color: '#1677ff', fontWeight: sIdx === 0 ? 'bold' : 'normal' }}>
-                            {sub.submission_code}
-                          </td>
-                          <td style={{ padding: '8px 12px', color: '#8c8c8c' }}>{sub.confidence_score}</td>
-                          <td style={{ padding: '8px 12px', textAlign: 'center' }}>
-                            <button
-                              style={{ background: '#52c41a', color: '#fff', border: 'none', padding: '3px 8px', borderRadius: '4px', fontSize: '11px', cursor: 'pointer', fontWeight: 'bold' }}
-                              onClick={() => {
-                                navigator.clipboard.writeText(sub.submission_code)
-                                notepadAppend(sub.submission_code)
-                                message.success(`✅ Đã copy Rank #${sIdx + 1} + thêm vào bảng: ${sub.submission_code}`)
-                              }}
-                            >
-                              Copy
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                )}
               </div>
-            )}
-          </div>
-        )}
+            </div>
+          )
+        })()}
 
         {/* ── Results Bar & View Toggle ── */}
         {activeResults.length > 0 && taskType !== 'trake' && (
@@ -1747,6 +2079,21 @@ export default function Jobs() {
           ocr_text={typeof ytUrl === 'object' ? ytUrl.ocr_text : ''}
           asr_text={typeof ytUrl === 'object' ? ytUrl.asr_text : ''}
           answer={typeof ytUrl === 'object' ? ytUrl.answer : ''}
+          trakeEvents={
+            typeof ytUrl === 'object' && ytUrl.trakeEvents
+              ? ytUrl.trakeEvents
+              : (taskType === 'trake' ? (activeCandidate?.aligned_events || []) : [])
+          }
+          onAssignTrakeEvent={
+            typeof ytUrl === 'object' && ytUrl.onAssignTrakeEvent
+              ? ytUrl.onAssignTrakeEvent
+              : (taskType === 'trake' ? (evIdx, fId, stamp, code) => {
+                  handleUpdateTrakeEvent(
+                    typeof ytUrl === 'object' ? (ytUrl.video_id || activeCandidate?.video_id) : activeCandidate?.video_id,
+                    evIdx, fId, stamp, code
+                  )
+                } : null)
+          }
           onCopy={typeof ytUrl === 'object' ? ytUrl.onCopy : null}
           onClose={() => setYtUrl(null)}
         />

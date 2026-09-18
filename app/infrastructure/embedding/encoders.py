@@ -21,28 +21,162 @@ from functools import lru_cache
 _translator = None
 
 
-@lru_cache(maxsize=4096)
-def translate_vi_to_en(text: str) -> str:
-    """Tự động phát hiện và dịch câu truy vấn Tiếng Việt sang Tiếng Anh chuẩn xác cho mô hình Text-Image (có LRU Cache)."""
-    global _translator
-    if not text or not text.strip():
-        return text
-    clean_text = text.strip()
-    try:
-        if _translator is None:
-            from deep_translator import GoogleTranslator
-            _translator = GoogleTranslator(source='auto', target='en')
-        translated = _translator.translate(clean_text)
-        if translated:
-            return translated
-    except Exception as e:
-        logger.debug("Translation fallback (%s). Using original query.", e)
+def _has_vietnamese_diacritics(text: str) -> bool:
+    """Kiểm tra chuỗi có chứa ký tự tiếng Việt hay không."""
+    vn_chars = "àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ"
+    low = text.lower()
+    return any(c in low for c in vn_chars)
+
+
+_translation_cache: dict[str, str] = {}
+_gemini_quota_exceeded: bool = False
+_deep_translator_failed: bool = False
+
+
+def _is_gemini_enabled() -> bool:
+    """Kiểm tra xem Gemini có được bật qua cấu hình USE_GEMINI hay không (Mặc định: False để chạy 100% offline)."""
+    val = os.getenv("USE_GEMINI", "false").strip().lower()
+    return val in ("true", "1", "yes")
+
+
+def translate_vi_to_en(query: str) -> str:
+    """Dịch câu truy vấn Tiếng Việt sang Tiếng Anh với bộ nhớ đệm và cơ chế fail-fast."""
+    global _gemini_quota_exceeded, _deep_translator_failed
+    if not query or not str(query).strip():
+        return ""
+
+    clean_text = str(query).strip()
+    if not _has_vietnamese_diacritics(clean_text):
+        return clean_text
+
+    if clean_text in _translation_cache:
+        return _translation_cache[clean_text]
+
+    # 1. Thử dùng deep_translator (GoogleTranslator) nếu chưa bị rate limit
+    if not _deep_translator_failed:
+        try:
+            global _translator
+            if _translator is None:
+                from deep_translator import GoogleTranslator
+                _translator = GoogleTranslator(source='auto', target='en')
+            translated = _translator.translate(clean_text)
+            if translated and translated.strip():
+                res = translated.strip()
+                _translation_cache[clean_text] = res
+                return res
+        except Exception as e:
+            if "TooManyRequests" in type(e).__name__ or "429" in str(e):
+                _deep_translator_failed = True
+                logger.warning("deep_translator rate-limited (TooManyRequests). Tạm ngừng gọi deep_translator.")
+            else:
+                logger.debug("deep_translator unavailable (%s).", e)
+
+    # 2. Fallback sang Gemini nếu được bật và chưa bị vượt quota
+    if _is_gemini_enabled() and not _gemini_quota_exceeded:
+        gemini_key = os.getenv("GEMINI_API_KEY")
+        if gemini_key:
+            try:
+                from google import genai
+                client = genai.Client(api_key=gemini_key)
+                prompt = (
+                    f"Translate and condense this Vietnamese video query into a direct, concise English visual description:\n"
+                    f"\"{clean_text}\""
+                )
+                model_cfg = os.getenv("GEMINI_MODEL", "gemini-2.0-flash")
+                for m in [model_cfg, "gemini-2.0-flash"]:
+                    try:
+                        resp = client.models.generate_content(model=m, contents=prompt)
+                        if resp and resp.text and resp.text.strip():
+                            res = resp.text.strip().strip('"').strip("'")
+                            _translation_cache[clean_text] = res
+                            return res
+                    except Exception as ex:
+                        if "429" in str(ex) or "RESOURCE_EXHAUSTED" in str(ex):
+                            _gemini_quota_exceeded = True
+                            logger.warning("Gemini API quota exceeded (429). Chuyển sang dùng embeddings đa ngôn ngữ gốc.")
+                        break
+            except Exception as e:
+                logger.debug("Gemini translation fallback failed: %s", e)
+
+    _translation_cache[clean_text] = clean_text
     return clean_text
+
+
+def translate_events_batch(events: list[str]) -> list[str]:
+    """
+    Dịch toàn bộ chuỗi sự kiện E1..EN với cơ chế fail-fast và fallback tức thì, không làm treo server.
+    """
+    global _gemini_quota_exceeded
+    if not events:
+        return []
+
+    # Kiểm tra cache trước
+    cached_all = True
+    cached_res = []
+    for ev in events:
+        c = _translation_cache.get(ev.strip())
+        if c is not None:
+            cached_res.append(c)
+        else:
+            cached_all = False
+            break
+    if cached_all:
+        return cached_res
+
+    if _is_gemini_enabled() and not _gemini_quota_exceeded and any(_has_vietnamese_diacritics(e) for e in events):
+        gemini_key = os.getenv("GEMINI_API_KEY")
+        if gemini_key:
+            try:
+                from google import genai
+                client = genai.Client(api_key=gemini_key)
+                lines = [f"E{i+1}: {ev.strip()}" for i, ev in enumerate(events)]
+                prompt = (
+                    "Translate and condense the following Vietnamese video event descriptions into concise, direct English visual descriptions suitable for video text-to-image models (CLIP/Jina).\n"
+                    "Return each event on a separate line prefixed with E1:, E2:, etc.:\n"
+                    + "\n".join(lines)
+                )
+                model_cfg = os.getenv("GEMINI_MODEL", "gemini-2.0-flash")
+                for m in [model_cfg, "gemini-2.0-flash"]:
+                    try:
+                        resp = client.models.generate_content(model=m, contents=prompt)
+                        if resp and resp.text:
+                            raw = resp.text.strip().split("\n")
+                            result_map = {}
+                            for line in raw:
+                                line = line.strip()
+                                if ":" in line:
+                                    k, v = line.split(":", 1)
+                                    k = k.strip().upper().replace("*", "").replace("#", "")
+                                    v = v.strip().strip('"').strip("'")
+                                    if v:
+                                        result_map[k] = v
+                            translated_list = []
+                            for i in range(len(events)):
+                                key = f"E{i+1}"
+                                val = result_map.get(key, events[i].strip())
+                                translated_list.append(val)
+                                _translation_cache[events[i].strip()] = val
+                            if len(translated_list) == len(events):
+                                return translated_list
+                    except Exception as ex:
+                        if "429" in str(ex) or "RESOURCE_EXHAUSTED" in str(ex):
+                            _gemini_quota_exceeded = True
+                            logger.warning("Gemini API quota exceeded in batch translation (429).")
+                        break
+            except Exception as e:
+                logger.debug("translate_events_batch via Gemini failed: %s", e)
+
+    # Fallback từng câu qua translate_vi_to_en
+    return [translate_vi_to_en(ev) for ev in events]
 
 
 @lru_cache(maxsize=2048)
 def _augment_query_cached(clean_query: str, num: int, key: str) -> tuple[str, ...]:
     """Hàm sinh câu thị giác Tiếng Việt qua Gemini được cache trong bộ nhớ."""
+    global _gemini_quota_exceeded
+    if _gemini_quota_exceeded:
+        return ()
+
     try:
         from google import genai
         client = genai.Client(api_key=key)
@@ -54,11 +188,8 @@ def _augment_query_cached(clean_query: str, num: int, key: str) -> tuple[str, ..
             f"2. Sinh {num} câu mô tả thị giác thuần túy bằng TIẾNG VIỆT súc tích nhất (tập trung vào con người, trang phục, hành động, đồ vật, bối cảnh) phục vụ tìm kiếm khung hình video.\n"
             f"Trả về ĐÚNG các câu cách nhau bởi dấu #, không kèm bất kỳ giải thích nào khác."
         )
-        gemini_model_cfg = os.getenv("GEMINI_MODEL", "gemini-3.7-flash").strip()
-        models_to_try = [gemini_model_cfg] if gemini_model_cfg else []
-        for m in ["gemini-3.7-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.5-flash", "gemini-3.6-flash"]:
-            if m not in models_to_try:
-                models_to_try.append(m)
+        gemini_model_cfg = os.getenv("GEMINI_MODEL", "gemini-2.0-flash").strip()
+        models_to_try = [gemini_model_cfg] if gemini_model_cfg else ["gemini-2.0-flash"]
 
         for model_name in models_to_try:
             try:
@@ -71,8 +202,11 @@ def _augment_query_cached(clean_query: str, num: int, key: str) -> tuple[str, ..
                     parts = [p.strip() for p in raw.split("#") if p.strip()]
                     if parts:
                         return tuple(parts[:num])
-            except Exception:
-                continue
+            except Exception as ex:
+                if "429" in str(ex) or "RESOURCE_EXHAUSTED" in str(ex):
+                    _gemini_quota_exceeded = True
+                    logger.warning("Gemini API quota exceeded in augment_query (429). Bỏ qua sinh câu tăng cường.")
+                break
     except Exception as e:
         logger.debug("Gemini query augmentation failed (%s). Using original query.", e)
 
@@ -86,8 +220,10 @@ def augment_query(query: str, num: int = 3, api_key: Optional[str] = None) -> li
 
     clean_query = query.strip()
     augmented = [clean_query]
-    key = api_key or os.getenv("GEMINI_API_KEY", "")
+    if not _is_gemini_enabled():
+        return augmented
 
+    key = api_key or os.getenv("GEMINI_API_KEY", "")
     if not key:
         return augmented
 
@@ -121,7 +257,7 @@ class JinaEncoder:
                 self.model_name,
                 trust_remote_code=True,
                 torch_dtype=torch.float16 if torch.cuda.is_available() else torch.float32,
-                low_cpu_mem_usage=True,
+                low_cpu_mem_usage=False,
             )
             if self.device != "cpu":
                 self.model = self.model.to(self.device)

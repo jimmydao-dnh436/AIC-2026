@@ -91,7 +91,7 @@ docker compose up -d qdrant
 ### ⚙️ Bước 3: Bật Server Backend FastAPI (Cửa sổ Terminal 1)
 Mở cửa sổ **Terminal 1** tại thư mục dự án:
 ```powershell
-uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+python -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 ```
 - Khi khởi động thành công, Backend sẽ hiển thị:
   `✅ Nạp Jina AI Encoder thành công!`

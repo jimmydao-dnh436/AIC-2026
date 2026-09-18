@@ -94,27 +94,73 @@ class QAAnsweringService:
                 d.update(payload_map[int(idx)])
 
         # 3. Tự động nạp Lời thoại ASR theo Timestamp cho các khung hình
-        if self.mongo_repo.db is not None:
+        asr_col = getattr(self.mongo_repo, "asr_collection", None)
+        if asr_col is None and self.mongo_repo.db is not None:
+            asr_col = self.mongo_repo.db.get("asr")
+
+        if asr_col is not None:
             try:
-                asr_col = self.mongo_repo.db["asr"]
+                video_ranges: dict[str, list[float]] = {}
                 for d in candidate_docs:
                     v_id = d.get("video_id") or d.get("L", "")
                     stamp = d.get("frame_stamp")
                     if stamp is None and "frame_id" in d and d.get("fps"):
-                        stamp = float(d["frame_id"]) / float(d["fps"])
+                        try:
+                            stamp = float(d["frame_id"]) / float(d["fps"])
+                        except (ValueError, ZeroDivisionError):
+                            stamp = 0.0
                     elif stamp is None:
                         stamp = 0.0
+                    d["_computed_stamp"] = stamp
 
                     if v_id and (not d.get("asr_text") or len(str(d.get("asr_text")).strip()) < 10):
-                        # Quét các đoạn transcript trong khoảng +/- 15s xung quanh frame
-                        asr_cursor = asr_col.find({
-                            "video_id": str(v_id),
-                            "t_start": {"$lte": stamp + 15.0},
-                            "t_end": {"$gte": max(0.0, stamp - 15.0)}
-                        }, {"_id": 0, "text": 1}).limit(6)
-                        seg_texts = [seg.get("text", "").strip() for seg in asr_cursor if seg.get("text")]
-                        if seg_texts:
-                            d["asr_text"] = " ".join(seg_texts)
+                        v_str = str(v_id)
+                        if v_str not in video_ranges:
+                            video_ranges[v_str] = [stamp, stamp]
+                        else:
+                            video_ranges[v_str][0] = min(video_ranges[v_str][0], stamp)
+                            video_ranges[v_str][1] = max(video_ranges[v_str][1], stamp)
+
+                if video_ranges:
+                    or_filters = [
+                        {
+                            "video_id": vid,
+                            "t_start": {"$lte": max_s + 15.0},
+                            "t_end": {"$gte": max(0.0, min_s - 15.0)},
+                        }
+                        for vid, (min_s, max_s) in video_ranges.items()
+                    ]
+                    asr_query = {"$or": or_filters} if len(or_filters) > 1 else or_filters[0]
+                    asr_cursor = asr_col.find(
+                        asr_query,
+                        {"_id": 0, "video_id": 1, "t_start": 1, "t_end": 1, "text": 1}
+                    ).limit(300)
+
+                    asr_by_video: dict[str, list[dict[str, Any]]] = {}
+                    for seg in asr_cursor:
+                        vid = seg.get("video_id")
+                        if vid:
+                            asr_by_video.setdefault(str(vid), []).append(seg)
+
+                    for d in candidate_docs:
+                        v_id = d.get("video_id") or d.get("L", "")
+                        if v_id and (not d.get("asr_text") or len(str(d.get("asr_text")).strip()) < 10):
+                            stamp = d.get("_computed_stamp", 0.0)
+                            matching_texts: list[str] = []
+                            for seg in asr_by_video.get(str(v_id), []):
+                                t_s = float(seg.get("t_start", 0.0))
+                                t_e = float(seg.get("t_end", 0.0))
+                                if t_s <= stamp + 15.0 and t_e >= max(0.0, stamp - 15.0):
+                                    t = seg.get("text", "").strip()
+                                    if t and t not in matching_texts:
+                                        matching_texts.append(t)
+                                if len(matching_texts) >= 6:
+                                    break
+                            if matching_texts:
+                                d["asr_text"] = " ".join(matching_texts)
+
+                for d in candidate_docs:
+                    d.pop("_computed_stamp", None)
             except Exception as e:
                 logger.debug("Enrich ASR context error: %s", e)
 

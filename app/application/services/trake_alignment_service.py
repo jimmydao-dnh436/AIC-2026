@@ -20,6 +20,7 @@ from app.infrastructure.mongodb.mongo_repository import MongoMetadataRepository
 from app.infrastructure.embedding.encoders import (
     get_encoder,
     translate_vi_to_en,
+    translate_events_batch,
     augment_query,
 )
 
@@ -27,42 +28,86 @@ logger = logging.getLogger(__name__)
 
 
 # ---------------------------------------------------------------------------
-# dp_align — Viterbi Prefix-Max (spec §2.2 — giữ nguyên, đã đúng hoàn toàn)
+# dp_align — Viterbi với Ràng Buộc Thời Gian (Temporal Window Constraint)
 # ---------------------------------------------------------------------------
-def dp_align(sim: np.ndarray) -> tuple[float, list[int]]:
+def dp_align(
+    sim: np.ndarray,
+    timestamps: Optional[list[float]] = None,
+    max_adjacent_gap: float = 240.0,
+    max_total_span: float = 360.0,
+) -> tuple[float, list[int]]:
     """
-    Thuật toán Viterbi Dynamic Programming với Prefix-Max.
+    Thuật toán Viterbi Dynamic Programming với Ràng Buộc Thời Gian (Temporal Window Constraint).
     Tìm chuỗi khoảnh khắc đơn điệu nghiêm ngặt t_1 < t_2 < ... < t_N
-    cực đại hóa tổng Cosine Similarity.
-    sim: shape [N, T] (N sự kiện, T keyframes theo thời gian).
+    thỏa mãn khoảng cách giữa các sự kiện kề nhau <= max_adjacent_gap (mặc định 4 phút)
+    và tổng thời lượng phân cảnh <= max_total_span (mặc định 6 phút).
     """
     N, T = sim.shape
     if T < N or T == 0 or N == 0:
         return -1e9, []
 
-    dp   = np.full((N, T), -1e9, dtype=np.float32)
+    use_time_filter = timestamps is not None and len(timestamps) == T
+
+    dp = np.full((N, T), -1e9, dtype=np.float32)
     back = np.zeros((N, T), dtype=np.int32)
     dp[0] = sim[0]
 
     for j in range(1, N):
-        best_val, best_t = -1e9, 0
-        for t in range(T):
-            if t > 0 and dp[j - 1][t - 1] > best_val:
-                best_val, best_t = dp[j - 1][t - 1], t - 1
-            dp[j][t] = sim[j][t] + best_val
-            back[j][t] = best_t
+        for t in range(j, T):
+            best_val = -1e9
+            best_prev = -1
+            # Duyệt các bước chuyển t_prev < t
+            for t_prev in range(j - 1, t):
+                if dp[j - 1, t_prev] <= -1e8:
+                    continue
+                if use_time_filter:
+                    gap = timestamps[t] - timestamps[t_prev]
+                    if gap < 0:
+                        continue
+                    if gap > max_adjacent_gap:
+                        continue
+                    # Soft temporal penalty (ưu tiên chuỗi hành động tập trung thời gian)
+                    penalty = 0.02 * (gap / 60.0)
+                    cand_score = dp[j - 1, t_prev] - penalty
+                else:
+                    cand_score = dp[j - 1, t_prev]
 
-    t     = int(np.argmax(dp[N - 1]))
-    score = float(dp[N - 1][t])
-    if score <= -1e8:
-        return -1e9, []
+                if cand_score > best_val:
+                    best_val = cand_score
+                    best_prev = t_prev
 
-    path = [t]
-    for j in range(N - 1, 0, -1):
-        t = int(back[j][t])
-        path.append(t)
+            if best_prev != -1:
+                dp[j, t] = sim[j, t] + best_val
+                back[j, t] = best_prev
 
-    return score, path[::-1]
+    # Tìm điểm kết thúc t_end thỏa mãn max_total_span
+    best_total_score = -1e9
+    best_path: list[int] = []
+
+    terminals = np.argsort(-dp[N - 1])
+    for t_end in terminals:
+        score = float(dp[N - 1, t_end])
+        if score <= -1e8:
+            break
+        # Reconstruct path
+        path = [int(t_end)]
+        curr = int(t_end)
+        for j in range(N - 1, 0, -1):
+            curr = int(back[j, curr])
+            path.append(curr)
+        path = path[::-1]
+
+        if use_time_filter:
+            span = timestamps[path[-1]] - timestamps[path[0]]
+            if span <= max_total_span:
+                return score, path
+            elif best_total_score <= -1e8:
+                best_total_score = score
+                best_path = path
+        else:
+            return score, path
+
+    return (best_total_score, best_path) if best_path else (-1e9, [])
 
 
 # ---------------------------------------------------------------------------
@@ -126,15 +171,17 @@ class TRAKEAlignmentService:
     Portfolio: NMS(min_gap≥15) + Cartesian + monotone filter (spec §3).
     """
 
-    # Hằng số tuning — bám spec §6
-    _PER_EVENT_TOPK_VIDEOS = 15   # group-by limit per event (spec §2.3)
-    _VIDEO_MATRIX_K        = 50   # fallback vector_search k
-    _DP_TOP_VIDEOS         = 10   # tối đa video đưa vào Viterbi DP
+    # Hằng số tuning — tối ưu độ trễ & giới hạn 25 video ứng viên
+    _PER_EVENT_TOPK_VIDEOS = 30   # group-by limit per event (spec §2.3)
+    _VIDEO_MATRIX_K        = 40   # fallback vector_search k
+    _DP_TOP_VIDEOS         = 25   # tối đa 25 video đưa vào Viterbi DP để phản hồi siêu tốc
     _REFINE_WINDOW         = 12   # R — cửa sổ ±R keyframe cho Tầng 3 (spec §2.4)
     _REFINE_TOP_K          = 5    # top-K ứng viên mỗi event sau Tầng 3
     _NMS_MIN_GAP           = 15   # spec §6 bẫy 3: cách ≥15 frame giữa ứng viên cùng event
     _CONFIDENCE_THRESHOLD  = 1.5  # spec §3: phân bổ video-2 khi score_1/score_2 < ngưỡng
     _OVERALL_BOOST         = 1.5  # trọng số boost overall_description trong Stage 1
+    _MAX_ADJACENT_GAP_SEC  = 240.0 # Ràng buộc tối đa 4 phút giữa 2 sự kiện kề nhau
+    _MAX_TOTAL_SPAN_SEC    = 360.0 # Ràng buộc tối đa 6 phút cho toàn bộ chuỗi sự kiện
 
     def __init__(self, qdrant_store: QdrantVectorStore, mongo_repo: MongoMetadataRepository):
         self.qdrant_store = qdrant_store
@@ -151,14 +198,18 @@ class TRAKEAlignmentService:
         top_videos:         int,
         ocr_query:          Optional[str] = None,
         asr_query:          Optional[str] = None,
+        exclude_video_ids:  Optional[list[str]] = None,
     ) -> list[str]:
         """
         Gom video ứng viên bằng query_points_groups kết hợp OCR và ASR boost (nhanh, chuẩn spec §2.3).
+        Hỗ trợ loại trừ danh sách exclude_video_ids đã bị người dùng ẩn.
         Fallback về vector_search + MongoDB nếu Qdrant version không hỗ trợ groups.
         """
         candidate_scores: dict[str, float] = {}
         N = ev_matrix.shape[0]
+        excluded_set = set(str(v).strip() for v in (exclude_video_ids or []) if str(v).strip())
 
+        per_event_k = max(self._PER_EVENT_TOPK_VIDEOS, top_videos)
         for ev_idx in range(N):
             ev_vec   = ev_matrix[ev_idx].tolist()
             group_ok = False
@@ -172,59 +223,115 @@ class TRAKEAlignmentService:
                         using=target_vector_name,
                         group_by="video_id",
                         group_size=1,
-                        limit=self._PER_EVENT_TOPK_VIDEOS,
+                        limit=per_event_k,
                     )
                     for grp in groups_result.groups:
                         v_id = str(grp.id)
-                        candidate_scores[v_id] = candidate_scores.get(v_id, 0.0) + 1.0
+                        if v_id in excluded_set:
+                            continue
+                        hit_score = grp.hits[0].score if (grp.hits and hasattr(grp.hits[0], "score")) else 1.0
+                        candidate_scores[v_id] = candidate_scores.get(v_id, 0.0) + float(hit_score)
                     group_ok = True
                 except Exception as e:
                     logger.debug("query_points_groups unavailable (%s), fallback to vector_search", e)
 
-            # Fallback: vector_search + MongoDB round-trip
+            # Fallback: vector_search + Qdrant/MongoDB payload retrieval
             if not group_ok:
                 res      = self.qdrant_store.vector_search(
                     query_vector=ev_vec, k=self._VIDEO_MATRIX_K, model_name=target_vector_name
                 )
+                score_map = {idx: sc for idx, sc in res}
                 idx_list = [idx for idx, _ in res]
-                docs     = self.mongo_repo.get_by_indices(idx_list)
+                docs = self.qdrant_store.get_payload_by_indices(idx_list)
+                if not docs:
+                    docs = self.mongo_repo.get_by_indices(idx_list)
                 for d in docs:
                     v_id = d.get("video_id") or d.get("L")
-                    if v_id:
-                        candidate_scores[v_id] = candidate_scores.get(v_id, 0.0) + 1.0
+                    if v_id and str(v_id) not in excluded_set:
+                        idx = d.get("idx")
+                        sc = score_map.get(idx, 1.0)
+                        candidate_scores[v_id] = candidate_scores.get(v_id, 0.0) + float(sc)
 
-        # Boost theo overall_description
+        # Boost theo Global Context Anchor (overall_description / full context)
         if overall_vec is not None:
-            res_ov  = self.qdrant_store.vector_search(
-                query_vector=overall_vec.tolist(), k=self._VIDEO_MATRIX_K, model_name=target_vector_name
-            )
-            docs_ov = self.mongo_repo.get_by_indices([idx for idx, _ in res_ov])
-            boost   = max(self._OVERALL_BOOST, N * 0.5)
-            for d in docs_ov:
-                v_id = d.get("video_id") or d.get("L")
-                if v_id:
-                    candidate_scores[v_id] = candidate_scores.get(v_id, 0.0) + boost
+            boost = max(self._OVERALL_BOOST, N * 1.5)
+            group_ov_ok = False
+            if self.qdrant_store.client is not None:
+                try:
+                    groups_result = self.qdrant_store.client.query_points_groups(
+                        collection_name="aic2026_keyframes",
+                        query=overall_vec.tolist(),
+                        using=target_vector_name,
+                        group_by="video_id",
+                        group_size=1,
+                        limit=per_event_k * 2,
+                    )
+                    for grp in groups_result.groups:
+                        v_id = str(grp.id)
+                        if v_id in excluded_set:
+                            continue
+                        hit_score = grp.hits[0].score if (grp.hits and hasattr(grp.hits[0], "score")) else 1.0
+                        candidate_scores[v_id] = candidate_scores.get(v_id, 0.0) + float(hit_score) * boost
+                    group_ov_ok = True
+                except Exception as e:
+                    logger.debug("query_points_groups for overall_vec unavailable (%s)", e)
+
+            if not group_ov_ok:
+                res_ov  = self.qdrant_store.vector_search(
+                    query_vector=overall_vec.tolist(), k=self._VIDEO_MATRIX_K, model_name=target_vector_name
+                )
+                score_map_ov = {idx: sc for idx, sc in res_ov}
+                docs_ov = self.qdrant_store.get_payload_by_indices([idx for idx, _ in res_ov])
+                if not docs_ov:
+                    docs_ov = self.mongo_repo.get_by_indices([idx for idx, _ in res_ov])
+                for d in docs_ov:
+                    v_id = d.get("video_id") or d.get("L")
+                    if v_id and str(v_id) not in excluded_set:
+                        idx = d.get("idx")
+                        sc = score_map_ov.get(idx, 1.0)
+                        candidate_scores[v_id] = candidate_scores.get(v_id, 0.0) + float(sc) * boost
 
         # Boost theo OCR text (nếu người dùng có nhập)
+        ocr_video_bonus: dict[str, float] = {}
         if ocr_query and ocr_query.strip():
-            ocr_matches = self.mongo_repo.fuzzy_search(text=ocr_query.strip(), k=50)
-            ocr_docs = self.mongo_repo.get_by_indices(ocr_matches)
+            ocr_docs = self.mongo_repo.search_ocr(query=ocr_query.strip(), limit=100)
+            seen_ocr_vids = set()
             for d in ocr_docs:
                 v_id = d.get("video_id") or d.get("L")
-                if v_id:
-                    candidate_scores[v_id] = candidate_scores.get(v_id, 0.0) + 2.0
+                if not v_id or str(v_id) in excluded_set or str(v_id) in seen_ocr_vids:
+                    continue
+                seen_ocr_vids.add(str(v_id))
+                # Điểm thưởng OCR có kiểm soát:
+                # - Nếu video đã có độ tương đồng thị giác với query: thưởng 0.35 điểm để ưu tiên
+                # - Nếu video chưa có trong candidate_scores (0 hit thị giác): chỉ cấp sàn 0.15 để không lấn át video nấu ăn chuẩn
+                if v_id in candidate_scores:
+                    bonus = 0.35
+                    candidate_scores[v_id] += bonus
+                else:
+                    bonus = 0.15
+                    candidate_scores[v_id] = bonus
+                ocr_video_bonus[v_id] = bonus
 
         # Boost theo ASR text (nếu người dùng có nhập)
+        asr_video_bonus: dict[str, float] = {}
         if asr_query and asr_query.strip():
-            asr_matches = self.mongo_repo.fuzzy_search(asr_text=asr_query.strip(), k=50)
-            asr_docs = self.mongo_repo.get_by_indices(asr_matches)
+            asr_docs = self.mongo_repo.search_asr(query=asr_query.strip(), limit=100)
+            seen_asr_vids = set()
             for d in asr_docs:
                 v_id = d.get("video_id") or d.get("L")
-                if v_id:
-                    candidate_scores[v_id] = candidate_scores.get(v_id, 0.0) + 2.0
+                if not v_id or str(v_id) in excluded_set or str(v_id) in seen_asr_vids:
+                    continue
+                seen_asr_vids.add(str(v_id))
+                if v_id in candidate_scores:
+                    bonus = 0.35
+                    candidate_scores[v_id] += bonus
+                else:
+                    bonus = 0.15
+                    candidate_scores[v_id] = bonus
+                asr_video_bonus[v_id] = bonus
 
-        ranked = sorted(candidate_scores.items(), key=lambda x: -x[1])
-        return [v for v, _ in ranked[:top_videos]]
+        ranked = [v for v, _ in sorted(candidate_scores.items(), key=lambda x: -x[1]) if v not in excluded_set]
+        return ranked[:top_videos], ocr_video_bonus, asr_video_bonus
 
     # ── Tầng 2: Viterbi DP trên từng video ứng viên ───────────────────────────
     def _stage2_viterbi(
@@ -232,10 +339,14 @@ class TRAKEAlignmentService:
         candidate_video_ids: list[str],
         ev_matrix:           np.ndarray,
         target_vector_name:  str,
+        max_adjacent_gap:    float = 240.0,
+        max_total_span:      float = 360.0,
+        ocr_video_bonus:     Optional[dict[str, float]] = None,
+        asr_video_bonus:     Optional[dict[str, float]] = None,
     ) -> tuple[list[dict], dict]:
         """
-        Chạy Viterbi DP Alignment trên từng video ứng viên.
-        Trả về (ranked_videos sorted by dp_score, video_matrices_cache).
+        Chạy Viterbi DP Alignment trên từng video ứng viên có ràng buộc thời gian.
+        Trả về (ranked_videos sorted by dp_score + proportional ocr/asr bonus, video_matrices_cache).
         """
         ranked_videos:        list[dict] = []
         video_matrices_cache: dict       = {}
@@ -246,18 +357,53 @@ class TRAKEAlignmentService:
             if len(frame_ids) < N or V.shape[0] < N:
                 continue
 
-            sim               = ev_matrix @ V.T  # [N, T] cosine similarity
-            dp_score, dp_path = dp_align(sim)
+            stamps = [float(p.get("frame_stamp", 0.0)) for p in payloads]
+            sim = ev_matrix @ V.T  # [N, T] cosine similarity
+            dp_score, dp_path = dp_align(
+                sim,
+                timestamps=stamps,
+                max_adjacent_gap=max_adjacent_gap,
+                max_total_span=max_total_span,
+            )
 
             if dp_score > -1e8 and len(dp_path) == N:
+                span_sec = max(0.0, stamps[dp_path[-1]] - stamps[dp_path[0]]) if len(stamps) > dp_path[-1] else 0.0
+                has_ocr = (ocr_video_bonus or {}).get(vid, 0.0) > 0
+                has_asr = (asr_video_bonus or {}).get(vid, 0.0) > 0
+
+                # Hệ số nhân thưởng tỷ lệ theo dp_score (ưu tiên bám sát ngữ cảnh câu query)
+                mult = 1.0
+                if has_ocr:
+                    mult += 0.12  # Thưởng 12% nếu khớp OCR
+                if has_asr:
+                    mult += 0.12  # Thưởng 12% nếu khớp ASR
+
+                ocr_add = 0.08 if has_ocr else 0.0
+                asr_add = 0.08 if has_asr else 0.0
+
+                if dp_score > 0.4:
+                    final_score = (dp_score * mult) + ocr_add + asr_add
+                else:
+                    # Video có dp_score thị giác quá thấp (không khớp chuỗi hành động): không được boost vượt mặt
+                    final_score = dp_score + (ocr_add + asr_add) * 0.5
+
+                calculated_ocr_bonus = (ocr_add + (dp_score * 0.12 if has_ocr else 0.0)) if dp_score > 0.4 else (ocr_add * 0.5)
+                calculated_asr_bonus = (asr_add + (dp_score * 0.12 if has_asr else 0.0)) if dp_score > 0.4 else (asr_add * 0.5)
+
                 ranked_videos.append({
-                    "video_id":   vid,
-                    "score":      round(float(dp_score), 4),
-                    "coverage":   1.0,
-                    "frame_ids":  [frame_ids[t] for t in dp_path],
-                    "payloads":   [payloads[t] for t in dp_path],
-                    "dp_path":    dp_path,
-                    "sim_matrix": sim,
+                    "video_id":     vid,
+                    "score":        round(float(final_score), 4),
+                    "dp_score":     round(float(dp_score), 4),
+                    "ocr_bonus":    round(float(calculated_ocr_bonus), 4),
+                    "asr_bonus":    round(float(calculated_asr_bonus), 4),
+                    "has_ocr_match": has_ocr,
+                    "has_asr_match": has_asr,
+                    "coverage":     1.0,
+                    "span_seconds": round(float(span_sec), 2),
+                    "frame_ids":    [frame_ids[t] for t in dp_path],
+                    "payloads":     [payloads[t] for t in dp_path],
+                    "dp_path":      dp_path,
+                    "sim_matrix":   sim,
                 })
                 video_matrices_cache[vid] = (frame_ids, orders, payloads, V)
 
@@ -332,65 +478,91 @@ class TRAKEAlignmentService:
         overall_description: Optional[str] = None,
         ocr_query:          Optional[str] = None,
         asr_query:          Optional[str] = None,
-        top_k_videos:        int = 8,
+        top_k_videos:        int = 25,
         max_submissions:     int = 100,
+        exclude_video_ids:   Optional[list[str]] = None,
     ) -> dict[str, Any]:
         """
         Quy trình TRAKE 3 Tầng hoàn chỉnh — chuẩn spec TRAKE_TEMPORAL_README.
-
-        Args:
-            event_descriptions:  Danh sách mô tả sự kiện (E1..EN).
-            overall_description: Mô tả tổng quát video (tùy chọn).
-            ocr_query:          Từ khóa OCR bổ trợ (tùy chọn).
-            asr_query:          Từ khóa ASR bổ trợ (tùy chọn).
-            top_k_videos:        Số video ứng viên tối đa đưa vào Viterbi.
-            max_submissions:     Số lượng câu nộp portfolio tối đa (≤100).
+        Hỗ trợ ràng buộc thời gian (3-5 phút), đề xuất lên tới 25 video đầu (giảm độ trễ), và loại trừ exclude_video_ids.
         """
         if not event_descriptions:
             return {"ok": False, "error": "Danh sách sự kiện không được để trống"}
 
         N              = len(event_descriptions)
-        event_texts_en = [translate_vi_to_en(ev.strip()) for ev in event_descriptions]
+        raw_events_vi = [ev.strip() for ev in event_descriptions]
 
-        # Encode N events → [N, D] L2-normalized
-        ev_matrix: np.ndarray = self.encoder.encode_text(event_texts_en)
+        # Với Jina: Jina Omni là mô hình đa ngôn ngữ gốc (multilingual) hiểu trực tiếp Tiếng Việt
+        # → encode trực tiếp Tiếng Việt trong 0.05s, không phụ thuộc API dịch ngoài và triệt tiêu độ trễ mạng/lỗi quota.
+        if self.active_model == "jina":
+            ev_matrix: np.ndarray = self.encoder.encode_text(raw_events_vi)
+        else:
+            event_texts_en = translate_events_batch(raw_events_vi)
+            ev_matrix: np.ndarray = self.encoder.encode_text(event_texts_en)
 
-        # Encode overall_description (tuỳ chọn — None được xử lý an toàn)
-        overall_vec: Optional[np.ndarray] = None
+        # Tổng hợp ngữ cảnh toàn cục (Global Context Anchor — tương tự KIS) để gom video ứng viên chuẩn xác nhất
+        full_context_parts = []
         if overall_description and overall_description.strip():
-            overall_en  = translate_vi_to_en(overall_description.strip())
-            overall_enc = self.encoder.encode_text([overall_en])
-            overall_vec = overall_enc[0]
-            logger.info("Overall description boost enabled: %r", overall_description[:80])
+            full_context_parts.append(overall_description.strip())
+        full_context_parts.extend(raw_events_vi)
+        full_context_str = ". ".join(full_context_parts)
 
-        target_vector_name = "clip" if ev_matrix.shape[1] == 1280 else "jina"
+        overall_vec: Optional[np.ndarray] = None
+        if full_context_str:
+            if self.active_model == "jina":
+                # Jina là mô hình đa ngôn ngữ gốc (multilingual) → encode trực tiếp siêu tốc 0.02s
+                overall_vec = self.encoder.encode_text([full_context_str])[0]
+            else:
+                overall_en  = translate_vi_to_en(full_context_str)
+                overall_enc = self.encoder.encode_text([overall_en])
+                overall_vec = overall_enc[0]
+            logger.info("TRAKE Global Anchor tạo thành công: %r", full_context_str[:80])
+
+        avail = self.qdrant_store.get_available_vectors()
+        if self.active_model in avail:
+            target_vector_name = self.active_model
+        elif ev_matrix.shape[1] == 1280 and "clip" in avail:
+            target_vector_name = "clip"
+        elif ev_matrix.shape[1] == 1024 and "jina" in avail:
+            target_vector_name = "jina"
+        elif ev_matrix.shape[1] == 1024 and "beit3" in avail:
+            target_vector_name = "beit3"
+        elif avail:
+            target_vector_name = list(avail)[0]
+        else:
+            target_vector_name = self.active_model
 
         # ══ TẦNG 1: Gom video ứng viên ═══════════════════════════════════════
-        candidate_video_ids = self._stage1_candidate_videos(
+        candidate_video_ids, ocr_video_bonus, asr_video_bonus = self._stage1_candidate_videos(
             ev_matrix=ev_matrix,
             overall_vec=overall_vec,
             target_vector_name=target_vector_name,
-            top_videos=max(top_k_videos, self._DP_TOP_VIDEOS),
+            top_videos=top_k_videos if top_k_videos else self._DP_TOP_VIDEOS,
             ocr_query=ocr_query,
             asr_query=asr_query,
+            exclude_video_ids=exclude_video_ids,
         )
         if not candidate_video_ids:
             return {"ok": False, "error": "Không tìm thấy video ứng viên phù hợp trong cơ sở dữ liệu"}
 
-        logger.info("Stage 1: %d candidates: %s", len(candidate_video_ids), candidate_video_ids[:5])
+        logger.info("Stage 1: %d candidates: %s (OCR matches: %d, ASR matches: %d)", len(candidate_video_ids), candidate_video_ids[:5], len(ocr_video_bonus), len(asr_video_bonus))
 
-        # ══ TẦNG 2: Viterbi DP ═══════════════════════════════════════════════
+        # ══ TẦNG 2: Viterbi DP với Ràng Buộc Thời Gian ════════════════════════
         ranked_videos, video_matrices_cache = self._stage2_viterbi(
             candidate_video_ids=candidate_video_ids,
             ev_matrix=ev_matrix,
             target_vector_name=target_vector_name,
+            max_adjacent_gap=self._MAX_ADJACENT_GAP_SEC,
+            max_total_span=self._MAX_TOTAL_SPAN_SEC,
+            ocr_video_bonus=ocr_video_bonus,
+            asr_video_bonus=asr_video_bonus,
         )
         if not ranked_videos:
             return {"ok": False, "error": "Không tìm thấy chuỗi khung hình thỏa mãn tính đơn điệu thời gian"}
 
-        logger.info("Stage 2: top=%s score=%.4f", ranked_videos[0]["video_id"], ranked_videos[0]["score"])
+        logger.info("Stage 2: top=%s score=%.4f (dp=%.4f, ocr=%.2f) span=%.1fs", ranked_videos[0]["video_id"], ranked_videos[0]["score"], ranked_videos[0]["dp_score"], ranked_videos[0].get("ocr_bonus", 0.0), ranked_videos[0].get("span_seconds", 0.0))
 
-        # ══ TẦNG 3 + PORTFOLIO ════════════════════════════════════════════════
+        # ══ TẦNG 3 + PORTFOLIO CHO CÁC VIDEO HÀNG ĐẦU ════════════════════════
         use_two_videos = (
             len(ranked_videos) > 1
             and ranked_videos[1]["score"] > 0
@@ -435,7 +607,51 @@ class TRAKEAlignmentService:
 
         all_submissions = all_submissions[:max_submissions]
 
-        # ══ Định dạng kết quả UI ═════════════════════════════════════════════
+        # ══ Xây dựng danh sách đầy đủ 50 video ứng viên cho UI ════════════════
+        all_candidate_videos_output: list[dict[str, Any]] = []
+        for r_idx, v_cand in enumerate(ranked_videos[:top_k_videos]):
+            vid = v_cand["video_id"]
+            frame_ids_all, _, payloads_all, _ = video_matrices_cache.get(vid, ([], [], [], None))
+            fid_to_payload = {fid: payloads_all[t] for t, fid in enumerate(frame_ids_all)} if payloads_all else {}
+
+            c_events = []
+            for j in range(N):
+                c_fid = v_cand["frame_ids"][j]
+                c_score = float(v_cand["sim_matrix"][j, v_cand["dp_path"][j]]) if (v_cand.get("sim_matrix") is not None and len(v_cand.get("dp_path", [])) > j) else 0.5
+                cp = fid_to_payload.get(c_fid, v_cand["payloads"][j] if j < len(v_cand.get("payloads", [])) else {})
+                t_sec = cp.get("frame_stamp", 0.0)
+                c_events.append({
+                    "point_id":          f"trake_{vid}_ev_{j + 1}",
+                    "event_index":       j + 1,
+                    "event_description": event_descriptions[j],
+                    "frame_id":          c_fid,
+                    "frame_stamp":       round(float(t_sec), 2),
+                    "timestamp_ms":      int(t_sec * 1000),
+                    "score":             round(float(c_score), 4),
+                    "similarity_score":  round(float(c_score), 4),
+                    "video_id":          vid,
+                    "path":              cp.get("path", ""),
+                    "video_url":         cp.get("video_url", ""),
+                    "ocr_text":          cp.get("ocr_text", ""),
+                    "fps":               cp.get("fps", 25.0),
+                })
+
+            c_sub_code = f"{vid}, {', '.join(str(ev['frame_id']) for ev in c_events)}"
+            all_candidate_videos_output.append({
+                "rank":            r_idx + 1,
+                "video_id":        vid,
+                "score":           v_cand["score"],
+                "dp_score":        v_cand["dp_score"],
+                "ocr_bonus":       v_cand.get("ocr_bonus", 0.0),
+                "asr_bonus":       v_cand.get("asr_bonus", 0.0),
+                "has_ocr_match":   v_cand.get("has_ocr_match", False),
+                "has_asr_match":   v_cand.get("has_asr_match", False),
+                "span_seconds":    v_cand.get("span_seconds", 0.0),
+                "submission_code": c_sub_code,
+                "aligned_events":  c_events,
+            })
+
+        # ══ Định dạng chi tiết cho Top 1 Video ════════════════════════════════
         top1 = ranked_videos[0]
         selected_vid = top1["video_id"]
 
@@ -475,7 +691,11 @@ class TRAKEAlignmentService:
                 "fps":               p.get("fps", 25.0),
             })
 
-        # Trích xuất toàn bộ dải khung hình: 15 frames trước E1, 15 frames sau EN và TOÀN BỘ khoảng giữa [E1, EN]
+        # Cập nhật lại aligned_events của Top 1 trong candidate list với kết quả Refine
+        if all_candidate_videos_output:
+            all_candidate_videos_output[0]["aligned_events"] = aligned_events_ui
+
+        # Trích xuất toàn bộ dải khung hình cho Top 1
         f_first = aligned_events_ui[0]["frame_id"] if aligned_events_ui else 0
         f_last = aligned_events_ui[-1]["frame_id"] if aligned_events_ui else 0
         span_keyframes = self.get_event_span_keyframes(selected_vid, f_first, f_last, margin=15)
@@ -492,11 +712,21 @@ class TRAKEAlignmentService:
 
         return {
             "ok": True,
+            "selected_video_id": selected_vid,
+            "primary_submission_code": official_code,
+            "candidate_videos": all_candidate_videos_output,
+            "total_candidates": len(all_candidate_videos_output),
             "stage1_retrieval": {
                 "selected_video_id": selected_vid,
                 "candidate_videos": [
-                    {"video_id": r["video_id"], "score": r["score"], "coverage": r["coverage"]}
-                    for r in ranked_videos[:top_k_videos]
+                    {
+                        "rank": c["rank"],
+                        "video_id": c["video_id"],
+                        "score": c["score"],
+                        "span_seconds": c["span_seconds"],
+                        "submission_code": c["submission_code"]
+                    }
+                    for c in all_candidate_videos_output
                 ],
             },
             "stage2_alignment": {
@@ -565,8 +795,12 @@ class TRAKEAlignmentService:
 
     def temporal_rerank(self, q1: str, q2: str, k: int = 200, wd_frames: int = 300) -> list[int]:
         """Rerank chuỗi 2 mệnh đề A rồi sau đó B theo thứ tự thời gian frame_id trong cùng video."""
-        q1_vec = self.encoder.encode_text([translate_vi_to_en(q1)])[0].tolist()
-        q2_vec = self.encoder.encode_text([translate_vi_to_en(q2)])[0].tolist()
+        if self.active_model == "jina":
+            q1_vec = self.encoder.encode_text([q1])[0].tolist()
+            q2_vec = self.encoder.encode_text([q2])[0].tolist()
+        else:
+            q1_vec = self.encoder.encode_text([translate_vi_to_en(q1)])[0].tolist()
+            q2_vec = self.encoder.encode_text([translate_vi_to_en(q2)])[0].tolist()
         target_vec = "clip" if len(q1_vec) == 1280 else "jina"
 
         r1 = self.qdrant_store.vector_search(query_vector=q1_vec, k=k, model_name=target_vec)

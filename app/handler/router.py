@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import re
 from typing import Any, Optional
@@ -20,9 +21,9 @@ from app.infrastructure.qdrant.qdrant_vector_store import QdrantVectorStore
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
-# Pattern nhận diện prefix event: E1:, E2:, 1., 1), 2) ...
+# Pattern nhận diện prefix event linh hoạt: E1, E1:, Event 1, Sự kiện 1, 1., 1), 2) ...
 _EVENT_PREFIX_RE = re.compile(
-    r'^(?:E\d+[:\.\)]\s*|\d+[:\.\)]\s*)',
+    r'^(?:(?:E|Event|Sự kiện|Su kien)\s*\d+[:\.\-\)\s]\s*|\d+[:\.\)]\s*)',
     re.IGNORECASE
 )
 # Dòng hướng dẫn như "tìm các sự kiện sau:", "các sự kiện:"
@@ -130,9 +131,16 @@ async def search_main(
     query_text = data.get("query_text") or data.get("query1")
     query2 = data.get("query2")
     query3 = data.get("query3")
-    ocr_query = data.get("ocr_query") or data.get("ocr_filter") or data.get("text")
-    asr_query = data.get("asr_query") or data.get("audio_query") or data.get("asr_text")
+    ocr_query = data.get("ocr_query") or data.get("ocr_filter") or data.get("text") or (query_text if mode == "ocr" else None)
+    asr_query = data.get("asr_query") or data.get("audio_query") or data.get("asr_text") or (query_text if mode == "asr" else None)
     similar_id = data.get("similar_to_point_id") or data.get("similar_point_id") or data.get("point_id")
+
+    # Tự động nhận diện search riêng bằng OCR hoặc ASR khi người dùng chỉ nhập 1 nguồn duy nhất
+    if mode in ["text", "hybrid", None, ""]:
+        if ocr_query and not query_text and not asr_query:
+            mode = "ocr"
+        elif asr_query and not query_text and not ocr_query:
+            mode = "asr"
 
     video_id = data.get("video_id_filter") or data.get("video_id") or data.get("L")
     object_filter = data.get("object_filter")
@@ -169,7 +177,7 @@ async def search_main(
 
     if mode == "ocr":
         docs = ocr_service.search(
-            ocr_query=ocr_query, objects=objects, detection=detection,
+            ocr_query=ocr_query or query_text, objects=objects, detection=detection,
             operator=operator, video_id=video_id, k=k + len(exclude_indices) if exclude_indices else k
         )
         if exclude_indices:
@@ -337,6 +345,13 @@ async def trake_align(
         data = await request.json() or {}
         event_descriptions = data.get("event_descriptions") or data.get("events") or []
 
+        # Xử lý khi event_descriptions rỗng nhưng có query_text hoặc query
+        if not event_descriptions and (data.get("query_text") or data.get("query")):
+            raw_q = data.get("query_text") or data.get("query")
+            overall, event_descriptions = _parse_trake_raw_query(raw_q)
+            if not data.get("overall_description"):
+                data["overall_description"] = overall
+
         # Xử lý khi event_descriptions là raw string nhiều dòng (format BTC)
         if isinstance(event_descriptions, str):
             overall, event_descriptions = _parse_trake_raw_query(event_descriptions)
@@ -359,26 +374,48 @@ async def trake_align(
         overall_description = data.get("overall_description") or data.get("query_text")
         ocr_query = data.get("ocr_query") or data.get("ocr_filter") or data.get("text")
         asr_query = data.get("asr_query") or data.get("audio_query") or data.get("asr_text")
-        top_k_videos = int(data.get("top_k_videos", 8))
+        top_k_videos = int(data.get("top_k_videos", 25))
         max_submissions = int(data.get("max_submissions", 100))
+        exclude_video_ids = data.get("exclude_video_ids") or data.get("exclude_ids") or []
+        if isinstance(exclude_video_ids, str):
+            exclude_video_ids = [v.strip() for v in exclude_video_ids.split(",") if v.strip()]
 
         logger.info(
-            "TRAKE align: %d events, overall=%r, ocr=%r, asr=%r, top_k_videos=%d",
-            len(event_descriptions), (overall_description or '')[:80], ocr_query, asr_query, top_k_videos
+            "TRAKE align: %d events, overall=%r, ocr=%r, asr=%r, top_k_videos=%d, exclude=%d videos",
+            len(event_descriptions), (overall_description or '')[:80], ocr_query, asr_query, top_k_videos, len(exclude_video_ids)
         )
 
-        result = trake_service.process_trake(
+        result = await asyncio.to_thread(
+            trake_service.process_trake,
             event_descriptions=event_descriptions,
             overall_description=overall_description,
             ocr_query=ocr_query,
             asr_query=asr_query,
             top_k_videos=top_k_videos,
             max_submissions=max_submissions,
+            exclude_video_ids=exclude_video_ids,
         )
         return result
     except Exception as e:
         logger.error("Lỗi trong trake_align: %s", e, exc_info=True)
         return {"ok": False, "error": f"Lỗi xử lý TRAKE: {str(e)}"}
+
+
+@router.get("/trake/span-keyframes", tags=["trake"])
+@router.get("/api/trake/span-keyframes", tags=["trake"])
+@inject
+async def get_trake_span_keyframes_endpoint(
+    video_id: str,
+    first_frame: int,
+    last_frame: int,
+    margin: int = 15,
+    trake_service: TRAKEAlignmentService = Depends(Provide[Container.trake_alignment_service]),
+) -> dict:
+    """Lấy danh sách keyframes lân cận chuỗi sự kiện [E1-margin ... EN+margin] cho một video bất kỳ."""
+    frames = trake_service.get_event_span_keyframes(
+        video_id=video_id, f_first=first_frame, f_last=last_frame, margin=margin
+    )
+    return {"ok": True, "video_id": video_id, "span_keyframes": frames}
 
 
 @router.post("/index", tags=["indexing"])

@@ -6,7 +6,7 @@ import numpy as np
 
 from qdrant_client import QdrantClient
 from qdrant_client.models import (
-    Distance, VectorParams, PointStruct, Filter, FieldCondition, MatchValue
+    Distance, VectorParams, PointStruct, Filter, FieldCondition, MatchValue, Range
 )
 
 logger = logging.getLogger(__name__)
@@ -22,7 +22,26 @@ class QdrantVectorStore:
         self.api_key = api_key or os.getenv("QDRANT_API_KEY", None)
         self.client: Optional[QdrantClient] = None
         self._memory_vectors: dict[int, np.ndarray] = {}
+        self._available_vectors: Optional[set[str]] = None
         self.connect()
+
+    def get_available_vectors(self) -> set[str]:
+        """Lấy danh sách các named vectors thực tế có trong collection Qdrant."""
+        if self._available_vectors is not None:
+            return self._available_vectors
+        if not self.client:
+            return set()
+        try:
+            info = self.client.get_collection(COLLECTION_NAME)
+            cfg = info.config.params.vectors
+            if isinstance(cfg, dict):
+                self._available_vectors = set(cfg.keys())
+            else:
+                self._available_vectors = {"beit3"}
+            return self._available_vectors
+        except Exception as e:
+            logger.debug("Could not inspect available vectors: %s", e)
+            return {"beit3", "clip"}
 
     def get_payload_by_indices(self, indices: list[int]) -> list[dict[str, Any]]:
         """Lấy danh sách payload metadata của các keyframe trực tiếp từ Qdrant theo danh sách idx."""
@@ -45,7 +64,8 @@ class QdrantVectorStore:
     def connect(self):
         """Thiết lập kết nối tới Qdrant client và đảm bảo collection đã được tạo."""
         try:
-            self.client = QdrantClient(url=self.url, api_key=self.api_key, timeout=10.0)
+            timeout_val = 2.0 if ("localhost" in self.url or "127.0.0.1" in self.url) else 10.0
+            self.client = QdrantClient(url=self.url, api_key=self.api_key, timeout=timeout_val)
             self.client.get_collections()
             self._ensure_collection()
             logger.info("Successfully connected to Qdrant at %s", self.url)
@@ -165,6 +185,18 @@ class QdrantVectorStore:
         elif len(query_list) == 768:
             target_vector_name = "jina"
 
+        # Tự động ánh xạ sang vector thực tế có trong collection nếu target không tồn tại
+        available = self.get_available_vectors()
+        if available and target_vector_name not in available:
+            if len(query_list) == 1024 and "beit3" in available:
+                target_vector_name = "beit3"
+            elif len(query_list) == 1280 and "clip" in available:
+                target_vector_name = "clip"
+            elif "beit3" in available:
+                target_vector_name = "beit3"
+            elif "clip" in available:
+                target_vector_name = "clip"
+
         if self.client:
             try:
                 query_filter = None
@@ -250,7 +282,7 @@ class QdrantVectorStore:
                     FieldCondition(key="video_id", match=MatchValue(value=video_id))
                 ]),
                 with_payload=True,
-                with_vectors=[using],
+                with_vectors=True,
                 limit=10000
             )
             pts = sorted(pts, key=lambda p: p.payload.get("frame_id", 0) if p.payload else 0)
@@ -260,10 +292,17 @@ class QdrantVectorStore:
             vec_list = []
             for p in pts:
                 v = p.vector
+                vec = None
                 if isinstance(v, dict):
-                    vec_list.append(v.get(using) or list(v.values())[0])
+                    vec = v.get(using)
+                    if vec is None:
+                        vec = v.get("beit3") or v.get("clip") or v.get("jina")
+                        if vec is None and v:
+                            vec = list(v.values())[0]
                 elif v is not None:
-                    vec_list.append(v)
+                    vec = v
+                if vec is not None:
+                    vec_list.append(vec)
             V = np.asarray(vec_list, dtype=np.float32) if vec_list else np.zeros((0, 1024), dtype=np.float32)
             if V.shape[0] > 0:
                 norms = np.linalg.norm(V, axis=1, keepdims=True)

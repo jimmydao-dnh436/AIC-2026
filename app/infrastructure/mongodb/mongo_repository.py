@@ -169,7 +169,8 @@ class MongoMetadataRepository:
 
             # 2. Fallback sang Regex đơn kỳ (Single Projection Query)
             try:
-                pattern = re.escape(clean_query)
+                tokens = [w.strip() for w in re.split(r'[,;]+', clean_query) if w.strip()]
+                pattern = "|".join(re.escape(t) for t in tokens) if tokens else re.escape(clean_query)
                 filter_query: dict[str, Any] = {
                     "$or": [
                         {"ocr_text": {"$regex": pattern, "$options": "i"}},
@@ -186,7 +187,11 @@ class MongoMetadataRepository:
                     }
 
                 cursor = self.collection.find(filter_query, {"_id": 0}).limit(limit)
-                return list(cursor)
+                res_list = list(cursor)
+                for i, d in enumerate(res_list):
+                    if "score" not in d:
+                        d["score"] = round(float(max(0.2, 1.0 - (i * 0.01))), 4)
+                return res_list
             except Exception as regex_err:
                 logger.error("OCR Regex search failed: %s", regex_err)
                 return []
@@ -303,7 +308,7 @@ class MongoMetadataRepository:
             # 3. Ánh xạ các khoảng ASR sang keyframes trong 1 câu truy vấn gộp duy nhất
             frame_conditions = []
             seen_spans = set()
-            asr_text_map: dict[tuple[str, int], str] = {}
+            asr_text_map: dict[tuple[str, int, int], str] = {}
 
             for doc in asr_docs[:30]:
                 v_id = str(doc.get("video_id", "")).strip()
@@ -316,10 +321,10 @@ class MongoMetadataRepository:
                 if v_id and (v_id, f_start, f_end) not in seen_spans:
                     seen_spans.add((v_id, f_start, f_end))
                     frame_conditions.append({
-                        "video_id": v_id,
+                        "$or": [{"video_id": v_id}, {"L": v_id}],
                         "frame_id": {"$gte": max(0, f_start - 25), "$lte": f_end + 25}
                     })
-                    asr_text_map[(v_id, f_start)] = doc.get("text", "")
+                    asr_text_map[(v_id, f_start, f_end)] = doc.get("text", "")
 
             if not frame_conditions:
                 return []
@@ -331,12 +336,14 @@ class MongoMetadataRepository:
                 ).limit(limit)
                 keyframe_docs = list(cursor)
                 for kf in keyframe_docs:
-                    v_id = str(kf.get("video_id", "")).strip()
-                    f_id = kf.get("frame_id", 0)
-                    for (span_vid, span_start), text_val in asr_text_map.items():
-                        if span_vid == v_id:
+                    v_id = str(kf.get("video_id") or kf.get("L") or "").strip()
+                    f_id = int(kf.get("frame_id") or kf.get("idx") or 0)
+                    for (span_vid, span_start, span_end), text_val in asr_text_map.items():
+                        if span_vid == v_id and (span_start - 25 <= f_id <= span_end + 25):
                             kf["asr_text"] = text_val
                             break
+                    if "score" not in kf:
+                        kf["score"] = 0.95
                 return keyframe_docs
             except Exception as kf_err:
                 logger.error("Mapping ASR to keyframes failed: %s", kf_err)

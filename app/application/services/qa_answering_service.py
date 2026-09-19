@@ -31,20 +31,47 @@ class QAAnsweringService:
         self.asr_service = asr_service
         self.hybrid_service = hybrid_service
 
+    @staticmethod
+    def _clean_question_for_visual(question: str) -> str:
+        """
+        Làm sạch câu hỏi tự nhiên thành câu mô tả thị giác phù hợp cho VLM (Jina):
+        Loại bỏ các từ nghi vấn, mệnh lệnh, câu hỏi đàm thoại ở đầu và cuối câu.
+        """
+        import re
+        if not question:
+            return ""
+        q = question.strip()
+        # Bỏ dấu hỏi chấm và ký tự đặc biệt ở cuối câu
+        q = re.sub(r'[\?!.,:;"\']+$', '', q).strip()
+
+        # Danh sách các cụm từ nghi vấn/mệnh lệnh phổ biến
+        patterns = [
+            r'^(hãy\s+cho\s+biết|cho\s+biết|hãy\s+tìm|tìm\s+xem|tìm\s+kiếm|hỏi|trong\s+video|trong\s+clip|đoạn\s+clip|phân\s+cảnh)\s+',
+            r'^(ai\s+là|ai\s+đã|ai|người\s+nào\s+là)\s+',
+            r'\s+(là\s+gì|tên\s+là\s+gì|tên\s+gì|ở\s+đâu|nơi\s+nào|lúc\s+nào|khi\s+nào|mấy\s+giờ|bao\s+nhiêu|mấy|như\s+thế\s+nào|thế\s+nào|màu\s+gì|loại\s+gì|chiếc\s+gì|con\s+gì|làm\s+gì|đang\s+làm\s+gì|nghề\s+gì|của\s+ai|có\s+phải\s+không|phải\s+không)$',
+            r'^(who\s+is|what\s+is|where\s+is|when\s+is|how\s+many|how\s+much|tell\s+me|show\s+me)\s+',
+            r'\s+(what|where|when|why|who)$',
+        ]
+        res = q
+        for pat in patterns:
+            res = re.sub(pat, ' ', res, flags=re.IGNORECASE).strip()
+        res = re.sub(r'\s+', ' ', res).strip()
+        return res if len(res) >= 2 else q
+
     def answer_question(
         self,
         question: str,
         video_id_filter: Optional[str] = None,
         ocr_query: Optional[str] = None,
         asr_query: Optional[str] = None,
-        model_name: str = "beit3",
+        model_name: str = "jina",
         top_k: int = 50,
         exclude_indices: Optional[set[int]] = None,
     ) -> dict[str, Any]:
         """
         Truy xuất Top-K khung hình ứng viên bằng chứng cho bài toán Video QA:
-        - Nếu có ocr_query hoặc asr_query: Tự động chạy 3-Way Multimodal Hybrid Search.
-        - Nếu để trống: Chạy Pure Vector Search trên Qdrant HNSW Index.
+        - Tự động lọc từ nghi vấn để tạo câu mô tả thị giác sạch cho Jina.
+        - Tìm kiếm kết hợp OCR và ASR do người dùng chỉ định.
         - Tự động nạp đầy đủ đoạn hội thoại ASR theo timestamp để người dùng quan sát và tự trả lời.
         """
         if not question or not question.strip():
@@ -60,18 +87,22 @@ class QAAnsweringService:
         clean_q = question.strip()
         clean_ocr = ocr_query.strip() if ocr_query and ocr_query.strip() else None
         clean_asr = asr_query.strip() if asr_query and asr_query.strip() else None
+        clean_visual = self._clean_question_for_visual(clean_q)
 
-        # 1. Truy xuất đa phương thức qua HybridSearchService (Tốc độ < 0.05s)
+        # 1. Truy xuất đa phương thức qua HybridSearchService (Tốc độ < 0.05s) với task_mode="qa"
+        # Lấy dôi dư ứng viên để sau khi deduplicate các frame thuộc cùng đoạn ASR vẫn bảo đảm đủ top_k
+        fetch_k = max(int(top_k) * 3, 100)
         candidate_docs = self.hybrid_service.search(
-            query1=clean_q,
+            query1=clean_visual or clean_q,
             text=clean_ocr,
             asr_text=clean_asr,
             video_id=video_id_filter,
             model_name=model_name,
-            k=top_k,
+            k=fetch_k,
             augment=False,
             skip_llm=True,
             exclude_indices=exclude_indices,
+            task_mode="qa",
         )
 
         if not candidate_docs:
@@ -82,6 +113,7 @@ class QAAnsweringService:
                 "evidence_frame": None,
                 "candidate_frames": [],
                 "results": [],
+                "top_k": 0,
             }
 
         # 2. Bổ sung siêu dữ liệu chi tiết từ Qdrant Local Payload
@@ -93,7 +125,7 @@ class QAAnsweringService:
             if idx is not None and int(idx) in payload_map:
                 d.update(payload_map[int(idx)])
 
-        # 3. Tự động nạp Lời thoại ASR theo Timestamp cho các khung hình
+        # 3. Tự động nạp Lời thoại ASR theo Timestamp & Xác định Phân đoạn ASR của từng khung hình
         asr_col = getattr(self.mongo_repo, "asr_collection", None)
         if asr_col is None and self.mongo_repo.db is not None:
             asr_col = self.mongo_repo.db.get("asr")
@@ -109,11 +141,16 @@ class QAAnsweringService:
                             stamp = float(d["frame_id"]) / float(d["fps"])
                         except (ValueError, ZeroDivisionError):
                             stamp = 0.0
+                    elif stamp is None and "frame_id" in d:
+                        try:
+                            stamp = float(d["frame_id"]) / 25.0
+                        except (ValueError, TypeError):
+                            stamp = 0.0
                     elif stamp is None:
                         stamp = 0.0
-                    d["_computed_stamp"] = stamp
+                    d["_computed_stamp"] = float(stamp)
 
-                    if v_id and (not d.get("asr_text") or len(str(d.get("asr_text")).strip()) < 10):
+                    if v_id:
                         v_str = str(v_id)
                         if v_str not in video_ranges:
                             video_ranges[v_str] = [stamp, stamp]
@@ -130,11 +167,13 @@ class QAAnsweringService:
                         }
                         for vid, (min_s, max_s) in video_ranges.items()
                     ]
-                    asr_query = {"$or": or_filters} if len(or_filters) > 1 else or_filters[0]
+                    asr_query_filter = {"$or": or_filters} if len(or_filters) > 1 else or_filters[0]
                     asr_cursor = asr_col.find(
-                        asr_query,
-                        {"_id": 0, "video_id": 1, "t_start": 1, "t_end": 1, "text": 1}
-                    ).limit(300)
+                        asr_query_filter,
+                        {"_id": 1, "video_id": 1, "t_start": 1, "t_end": 1, "frame_start": 1, "frame_end": 1, "text": 1}
+                    )
+                    if hasattr(asr_cursor, "limit"):
+                        asr_cursor = asr_cursor.limit(500)
 
                     asr_by_video: dict[str, list[dict[str, Any]]] = {}
                     for seg in asr_cursor:
@@ -143,28 +182,105 @@ class QAAnsweringService:
                             asr_by_video.setdefault(str(vid), []).append(seg)
 
                     for d in candidate_docs:
-                        v_id = d.get("video_id") or d.get("L", "")
-                        if v_id and (not d.get("asr_text") or len(str(d.get("asr_text")).strip()) < 10):
-                            stamp = d.get("_computed_stamp", 0.0)
-                            matching_texts: list[str] = []
-                            for seg in asr_by_video.get(str(v_id), []):
-                                t_s = float(seg.get("t_start", 0.0))
-                                t_e = float(seg.get("t_end", 0.0))
-                                if t_s <= stamp + 15.0 and t_e >= max(0.0, stamp - 15.0):
-                                    t = seg.get("text", "").strip()
-                                    if t and t not in matching_texts:
-                                        matching_texts.append(t)
-                                if len(matching_texts) >= 6:
-                                    break
-                            if matching_texts:
-                                d["asr_text"] = " ".join(matching_texts)
+                        v_id = str(d.get("video_id") or d.get("L", "")).strip()
+                        stamp = d.get("_computed_stamp", 0.0)
+                        f_id = None
+                        try:
+                            if d.get("frame_id") is not None:
+                                f_id = int(d["frame_id"])
+                        except (ValueError, TypeError):
+                            f_id = None
 
-                for d in candidate_docs:
-                    d.pop("_computed_stamp", None)
+                        matching_texts: list[str] = []
+                        matched_primary_seg = None
+
+                        for seg in asr_by_video.get(v_id, []):
+                            t_s = float(seg.get("t_start", 0.0))
+                            t_e = float(seg.get("t_end", 0.0))
+                            fs = seg.get("frame_start")
+                            fe = seg.get("frame_end")
+
+                            # Kiểm tra frame có rơi đúng vào phân đoạn ASR này không
+                            in_seg = False
+                            if fs is not None and fe is not None and f_id is not None:
+                                in_seg = (int(fs) - 12 <= f_id <= int(fe) + 12)
+                            elif t_s - 0.5 <= stamp <= t_e + 0.5:
+                                in_seg = True
+
+                            if in_seg and matched_primary_seg is None:
+                                matched_primary_seg = seg
+
+                            if t_s <= stamp + 15.0 and t_e >= max(0.0, stamp - 15.0):
+                                t = seg.get("text", "").strip()
+                                if t and t not in matching_texts:
+                                    matching_texts.append(t)
+
+                        # Gán đoạn hội thoại xung quanh để hiển thị
+                        if matching_texts and (not d.get("asr_text") or len(str(d.get("asr_text")).strip()) < 10):
+                            d["asr_text"] = " ".join(matching_texts[:6])
+
+                        # Gán định danh phân đoạn ASR để gom nhóm
+                        if matched_primary_seg:
+                            seg_id = str(matched_primary_seg.get("_id") or f"{round(float(matched_primary_seg.get('t_start', 0)), 1)}_{round(float(matched_primary_seg.get('t_end', 0)), 1)}")
+                            d["_asr_segment_key"] = (v_id, seg_id)
+                        elif d.get("asr_text") and len(str(d.get("asr_text")).strip()) >= 10:
+                            # Fallback nếu frame đã có asr_text từ MongoDB search_asr
+                            d["_asr_segment_key"] = (v_id, str(d.get("asr_text")).strip()[:60])
             except Exception as e:
                 logger.debug("Enrich ASR context error: %s", e)
 
-        # 4. Gắn cấu trúc định dạng chuẩn BTC cho từng candidate frame
+        # 4. Gom nhóm theo đoạn ASR: Nếu nhiều frame thuộc cùng 1 đoạn ASR thì chỉ giữ lại frame đầu tiên của đoạn đó
+        grouped_by_asr: dict[Any, list[dict[str, Any]]] = {}
+        ordered_items: list[tuple[str, Any]] = []
+
+        for d in candidate_docs:
+            asr_key = d.get("_asr_segment_key")
+            if asr_key:
+                if asr_key not in grouped_by_asr:
+                    grouped_by_asr[asr_key] = []
+                    ordered_items.append(("asr", asr_key))
+                grouped_by_asr[asr_key].append(d)
+            else:
+                ordered_items.append(("frame", d))
+
+        filtered_candidate_docs: list[dict[str, Any]] = []
+        seen_indices = set()
+
+        for item_type, val in ordered_items:
+            if item_type == "frame":
+                f_idx = val.get("idx")
+                if f_idx is None or f_idx not in seen_indices:
+                    if f_idx is not None:
+                        seen_indices.add(f_idx)
+                    filtered_candidate_docs.append(val)
+            elif item_type == "asr":
+                cluster = grouped_by_asr[val]
+                # Chọn frame đầu tiên của phân đoạn ASR (frame sớm nhất: frame_id hoặc timestamp nhỏ nhất)
+                def get_frame_sort_key(doc: dict[str, Any]) -> float:
+                    try:
+                        if doc.get("frame_id") is not None:
+                            return float(doc["frame_id"])
+                    except (ValueError, TypeError):
+                        pass
+                    return float(doc.get("_computed_stamp", 0.0))
+
+                cluster.sort(key=get_frame_sort_key)
+                first_frame = cluster[0]
+                f_idx = first_frame.get("idx")
+                if f_idx is None or f_idx not in seen_indices:
+                    if f_idx is not None:
+                        seen_indices.add(f_idx)
+                    filtered_candidate_docs.append(first_frame)
+
+        # Cắt về số lượng top_k yêu cầu
+        candidate_docs = filtered_candidate_docs[:top_k]
+
+        # Dọn dẹp các trường tạm
+        for d in candidate_docs:
+            d.pop("_computed_stamp", None)
+            d.pop("_asr_segment_key", None)
+
+        # 5. Gắn cấu trúc định dạng chuẩn BTC cho từng candidate frame
         for cand in candidate_docs:
             v_id = cand.get("video_id", "")
             f_id = cand.get("frame_id", 0)

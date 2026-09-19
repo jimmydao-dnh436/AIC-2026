@@ -77,3 +77,120 @@ def test_trake_event_span_keyframes_margin():
     assert span_frames[5]["is_event_anchor"] is True   # frame 1010
     assert span_frames[15]["is_event_anchor"] is True  # frame 1020
     assert span_frames[0]["is_event_anchor"] is False  # frame 1005
+
+
+def test_qa_question_cleaning_and_jina_defaults():
+    # Kiểm tra hàm làm sạch câu hỏi nghi vấn thành câu mô tả thị giác
+    q1 = "Người dẫn chương trình nam tên là gì?"
+    cleaned1 = QAAnsweringService._clean_question_for_visual(q1)
+    assert "tên là gì" not in cleaned1.lower()
+    assert "người dẫn chương trình nam" in cleaned1.lower()
+
+    q2 = "Cho biết chiếc xe ô tô màu đỏ ở đâu?"
+    cleaned2 = QAAnsweringService._clean_question_for_visual(q2)
+    assert "cho biết" not in cleaned2.lower()
+    assert "ở đâu" not in cleaned2.lower()
+    assert "chiếc xe ô tô" in cleaned2.lower()
+
+    mock_mongo = MagicMock()
+    mock_mongo.db = None
+    mock_qdrant = MagicMock()
+    mock_qdrant.get_payload_by_indices.return_value = []
+    mock_ocr = MagicMock()
+    mock_asr = MagicMock()
+    mock_hybrid = MagicMock()
+    mock_hybrid.search.return_value = []
+
+    qa_svc = QAAnsweringService(
+        mongo_repo=mock_mongo,
+        qdrant_store=mock_qdrant,
+        ocr_service=mock_ocr,
+        asr_service=mock_asr,
+        hybrid_service=mock_hybrid,
+    )
+
+    qa_svc.answer_question(
+        question="Ai là người phát biểu đầu tiên trong buổi lễ?",
+        ocr_query="HỘI NGHỊ",
+        asr_query="chào mừng",
+    )
+
+    # Đảm bảo gọi hybrid_service với task_mode='qa', model_name='jina'
+    mock_hybrid.search.assert_called_once()
+    kwargs = mock_hybrid.search.call_args.kwargs
+    assert kwargs.get("task_mode") == "qa"
+    assert kwargs.get("model_name") == "jina"
+    assert kwargs.get("text") == "HỘI NGHỊ"
+    assert kwargs.get("asr_text") == "chào mừng"
+
+
+def test_qa_asr_segment_deduplication_single_first_frame():
+    """
+    Kiểm tra: Nếu search ra nhiều frame topk nhưng cùng thuộc 1 đoạn ASR,
+    thì chỉ giữ lại duy nhất 1 frame đầu tiên (frame_id sớm nhất) của đoạn ASR đó.
+    """
+    mock_mongo = MagicMock()
+    mock_asr_col = MagicMock()
+    mock_mongo.asr_collection = mock_asr_col
+
+    # Giả lập 1 phân đoạn ASR duy nhất kéo dài từ 4.0s đến 15.0s (frame 100 -> 375)
+    mock_asr_col.find.return_value = [
+        {
+            "_id": "seg_001",
+            "video_id": "L01_V001",
+            "t_start": 4.0,
+            "t_end": 15.0,
+            "frame_start": 100,
+            "frame_end": 375,
+            "text": "Chào mừng quý vị đến với chương trình thời sự hôm nay"
+        }
+    ]
+
+    # Giả lập 10 frames trả về từ hybrid search, trong đó 5 frame thuộc phân đoạn ASR trên
+    # Các frame trong đoạn ASR: frame 100, 150, 200, 250, 300
+    # Và 2 frames độc lập khác
+    simulated_candidates = [
+        {"idx": 1, "video_id": "L01_V001", "frame_id": 200, "fps": 25, "frame_stamp": 8.0, "score": 0.95},
+        {"idx": 2, "video_id": "L01_V001", "frame_id": 100, "fps": 25, "frame_stamp": 4.0, "score": 0.94},
+        {"idx": 3, "video_id": "L01_V001", "frame_id": 250, "fps": 25, "frame_stamp": 10.0, "score": 0.93},
+        {"idx": 4, "video_id": "L01_V001", "frame_id": 150, "fps": 25, "frame_stamp": 6.0, "score": 0.92},
+        {"idx": 5, "video_id": "L01_V001", "frame_id": 300, "fps": 25, "frame_stamp": 12.0, "score": 0.91},
+        {"idx": 6, "video_id": "L02_V005", "frame_id": 800, "fps": 25, "frame_stamp": 32.0, "score": 0.85},
+        {"idx": 7, "video_id": "L03_V009", "frame_id": 1200, "fps": 25, "frame_stamp": 48.0, "score": 0.80},
+    ]
+
+    mock_qdrant = MagicMock()
+    mock_qdrant.get_payload_by_indices.return_value = simulated_candidates
+    mock_ocr = MagicMock()
+    mock_asr = MagicMock()
+    mock_hybrid = MagicMock()
+    mock_hybrid.search.return_value = simulated_candidates
+
+    qa_svc = QAAnsweringService(
+        mongo_repo=mock_mongo,
+        qdrant_store=mock_qdrant,
+        ocr_service=mock_ocr,
+        asr_service=mock_asr,
+        hybrid_service=mock_hybrid,
+    )
+
+    result = qa_svc.answer_question(
+        question="Thời sự hôm nay",
+        top_k=10,
+    )
+
+    assert result["ok"] is True
+    candidate_frames = result["candidate_frames"]
+
+    # Trong 5 frame của L01_V001 thuộc cùng segment seg_001,
+    # chỉ có duy nhất 1 frame đầu tiên (frame_id=100) được giữ lại!
+    l01_frames = [f for f in candidate_frames if f["video_id"] == "L01_V001"]
+    assert len(l01_frames) == 1
+    assert l01_frames[0]["frame_id"] == 100
+    assert "chương trình thời sự" in l01_frames[0]["asr_text"]
+
+    # Tổng số frame sau deduplicate phải là 1 (từ L01) + 2 (từ L02, L03) = 3 frames
+    assert len(candidate_frames) == 3
+    assert [f["video_id"] for f in candidate_frames] == ["L01_V001", "L02_V005", "L03_V009"]
+
+

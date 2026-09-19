@@ -156,7 +156,7 @@ async def search_main(
 
     operator = (data.get("operator") or "AND").upper()
     k = int(data.get("top_k") or data.get("k") or 100)
-    model_name = data.get("model", "beit3")
+    model_name = data.get("model", "jina")
     augment = bool(data.get("augment", False))
     temporal_fuzzy = int(data.get("temporal_fuzzy", -1))
     language = data.get("language", "Vie")
@@ -235,7 +235,7 @@ async def search_v1_text(
         query1=data.get("query_text"),
         video_id=data.get("video_id_filter"),
         k=int(data.get("top_k", 100)),
-        model_name=data.get("model", "beit3")
+        model_name=data.get("model", "jina")
     )
     results = [_normalize_doc(d, i+1) for i, d in enumerate(docs)]
     return {"ok": True, "count": len(results), "results": results}
@@ -305,7 +305,7 @@ async def qa_answer(
     video_id = data.get("video_id") or data.get("video_id_filter")
     ocr_query = data.get("ocr_query") or data.get("ocr_filter") or data.get("text")
     asr_query = data.get("asr_query") or data.get("audio_query") or data.get("asr_text")
-    model_name = data.get("model", "beit3")
+    model_name = data.get("model", "jina")
     top_k = int(data.get("top_k") or data.get("k") or 20)
 
     # Danh sách frame đã bị blacklist — bỏ qua khi tìm kiếm evidence

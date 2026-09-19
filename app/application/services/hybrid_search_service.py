@@ -33,12 +33,13 @@ class HybridSearchService:
         asr_text: Optional[str] = None,
         temporal_fuzzy: int = -1,
         language: str = "Vie",
-        model_name: str = "beit3",
+        model_name: str = "jina",
         augment: bool = False,
         video_id: Optional[str] = None,
         k: int = 100,
         skip_llm: bool = True,
         exclude_indices: Optional[set[int]] = None,
+        task_mode: str = "kis",
     ) -> list[dict[str, Any]]:
         """Thực hiện tìm kiếm lai (3-Way Multimodal Hybrid Search) kết hợp Hình ảnh (Vector), Chữ viết (OCR) và Lời thoại (ASR).
 
@@ -134,10 +135,15 @@ class HybridSearchService:
             elif active_sources == 1:
                 topk_indices = topk_visual or topk_ocr or topk_asr
             else:
-                # Đa nguồn: Áp dụng RRF trọng số phân cấp toán học chuẩn
-                w_vec = 1.2
-                w_ocr = 1.0
-                w_asr = 0.8
+                # Đa nguồn: Áp dụng RRF trọng số phân cấp toán học chuẩn (Adaptive RRF)
+                if task_mode == "qa":
+                    w_ocr = 1.4
+                    w_asr = 1.3
+                    w_vec = 0.9
+                else:
+                    w_vec = 1.2
+                    w_ocr = 1.0
+                    w_asr = 0.8
                 k_const = 60.0
 
                 map_vec = {idx: r for r, idx in enumerate(topk_visual)}

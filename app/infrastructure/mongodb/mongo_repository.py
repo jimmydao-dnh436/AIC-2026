@@ -335,16 +335,58 @@ class MongoMetadataRepository:
                     {"_id": 0}
                 ).limit(limit)
                 keyframe_docs = list(cursor)
+
+                matched_vids = {str(kf.get("video_id") or kf.get("L") or "").strip() for kf in keyframe_docs}
+                for (span_vid, span_start, span_end), text_val in asr_text_map.items():
+                    if span_vid not in matched_vids:
+                        # Fallback: nếu không có frame trong cửa sổ hẹp, tìm frame gần nhất của video trong bảng
+                        near_frame = target_ocr_col.find_one(
+                            {
+                                "$or": [{"video_id": span_vid}, {"L": span_vid}],
+                                "frame_id": {"$gte": max(0, span_start - 300), "$lte": span_end + 300}
+                            },
+                            {"_id": 0}
+                        )
+                        if not near_frame:
+                            near_frame = target_ocr_col.find_one(
+                                {"$or": [{"video_id": span_vid}, {"L": span_vid}]},
+                                {"_id": 0}
+                            )
+                        if near_frame and "idx" in near_frame:
+                            fallback_doc = dict(near_frame)
+                            fallback_doc["asr_text"] = text_val
+                            fallback_doc["score"] = 0.90
+                            keyframe_docs.append(fallback_doc)
+                            matched_vids.add(span_vid)
+
+                # 4. Chỉ giữ lại duy nhất 1 frame đầu tiên (frame sớm nhất) cho mỗi đoạn ASR span
+                span_frames: dict[tuple[str, int, int], list[dict[str, Any]]] = {k: [] for k in asr_text_map}
                 for kf in keyframe_docs:
                     v_id = str(kf.get("video_id") or kf.get("L") or "").strip()
                     f_id = int(kf.get("frame_id") or kf.get("idx") or 0)
                     for (span_vid, span_start, span_end), text_val in asr_text_map.items():
-                        if span_vid == v_id and (span_start - 25 <= f_id <= span_end + 25):
+                        if span_vid == v_id and (span_start - 50 <= f_id <= span_end + 50):
                             kf["asr_text"] = text_val
+                            if "score" not in kf:
+                                kf["score"] = 0.95
+                            span_frames[(span_vid, span_start, span_end)].append(kf)
                             break
-                    if "score" not in kf:
-                        kf["score"] = 0.95
-                return keyframe_docs
+
+                final_asr_keyframes = []
+                seen_indices = set()
+                for span_key in asr_text_map:
+                    matched_list = span_frames.get(span_key, [])
+                    if matched_list:
+                        # Sắp xếp lấy duy nhất 1 frame đầu tiên (frame_id nhỏ nhất) của phân đoạn ASR này
+                        matched_list.sort(key=lambda x: int(x.get("frame_id") or x.get("idx") or 0))
+                        first_kf = matched_list[0]
+                        kf_idx = first_kf.get("idx")
+                        if kf_idx is None or kf_idx not in seen_indices:
+                            if kf_idx is not None:
+                                seen_indices.add(kf_idx)
+                            final_asr_keyframes.append(first_kf)
+
+                return final_asr_keyframes[:limit]
             except Exception as kf_err:
                 logger.error("Mapping ASR to keyframes failed: %s", kf_err)
                 return []

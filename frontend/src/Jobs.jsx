@@ -67,6 +67,8 @@ function formatTime(sec) {
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
 }
 
+
+
 export default function Jobs() {
   // ── Tab Active ─────────────────────────────────────────────────────────────
   const [taskType, setTaskType] = useState('kis')
@@ -90,8 +92,9 @@ export default function Jobs() {
   const [qaAnswers,      setQaAnswers]      = useState({})
   const [qaResult,       setQaResult]       = useState(null)
   const [qaResults,      setQaResults]      = useState([])
+  const [qaPage,         setQaPage]         = useState(1)
   const [qaLoading,      setQaLoading]      = useState(false)
-  const [qaAdvanced,     setQaAdvanced]     = useState(false)
+  const [qaAdvanced,     setQaAdvanced]     = useState(true)
 
   // ── Tab 3: TRAKE Independent State (Alignment + Full Span Keyframes) ───────
   const [trakeQuery,     setTrakeQuery]     = useState('')
@@ -450,6 +453,7 @@ export default function Jobs() {
       message.warning('Vui long nhap cau hoi Video Q&A hoac tu khoa OCR/ASR de tim kiem khung hinh bang chung!')
       return
     }
+    setQaPage(1)
     setQaLoading(true)
     try {
       const excludeIds = getExcludeIds('qa')
@@ -590,7 +594,7 @@ export default function Jobs() {
   // ── Current Tab's Active State ─────────────────────────────────────────────
   const activeResults = taskType === 'kis' ? kisResults : taskType === 'qa' ? qaResults : trakeResults
   const activeLoading = taskType === 'kis' ? kisLoading : taskType === 'qa' ? qaLoading : trakeLoading
-  const activePage    = taskType === 'kis' ? kisPage : 1
+  const activePage    = taskType === 'kis' ? kisPage : taskType === 'qa' ? qaPage : 1
   const pagedResults  = activeResults.slice((activePage - 1) * PAGE_SIZE, activePage * PAGE_SIZE)
 
   // ── BlacklistPanel Component ───────────────────────────────────────────────
@@ -684,6 +688,8 @@ export default function Jobs() {
             <img
               src={imgUrl}
               alt=""
+              loading="lazy"
+              decoding="async"
               className={styles.thumbImg}
               onError={e => { e.currentTarget.style.display = 'none' }}
             />
@@ -1143,7 +1149,7 @@ export default function Jobs() {
                   <button
                     className={styles.btnSecondary}
                     style={{ height: '44px', padding: '0 18px' }}
-                    onClick={() => { setQaQuery(''); setQaOcrQuery(''); setQaAsrQuery(''); setQaVideoFilter(''); setQaUserAnswer(''); setQaResult(null); setQaResults([]); }}
+                    onClick={() => { setQaQuery(''); setQaOcrQuery(''); setQaAsrQuery(''); setQaVideoFilter(''); setQaUserAnswer(''); setQaResult(null); setQaResults([]); setQaPage(1); }}
                   >
                     Reset
                   </button>
@@ -1608,6 +1614,8 @@ export default function Jobs() {
                                       <img
                                         src={evImg}
                                         alt=""
+                                        loading="lazy"
+                                        decoding="async"
                                         style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                                         onError={e => { e.currentTarget.style.display = 'none' }}
                                       />
@@ -1832,6 +1840,8 @@ export default function Jobs() {
                             <img
                               src={imgUrl}
                               alt=""
+                              loading="lazy"
+                              decoding="async"
                               style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                               onError={e => { e.currentTarget.style.display = 'none' }}
                             />
@@ -2045,7 +2055,7 @@ export default function Jobs() {
                     current={activePage}
                     pageSize={PAGE_SIZE}
                     total={activeResults.length}
-                    onChange={taskType === 'kis' ? setKisPage : undefined}
+                    onChange={taskType === 'kis' ? setKisPage : taskType === 'qa' ? setQaPage : undefined}
                     showSizeChanger={false}
                   />
                 </div>

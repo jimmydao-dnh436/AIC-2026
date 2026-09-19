@@ -37,11 +37,11 @@ class QdrantVectorStore:
             if isinstance(cfg, dict):
                 self._available_vectors = set(cfg.keys())
             else:
-                self._available_vectors = {"beit3"}
+                self._available_vectors = {"jina"}
             return self._available_vectors
         except Exception as e:
             logger.debug("Could not inspect available vectors: %s", e)
-            return {"beit3", "clip"}
+            return {"jina", "beit3", "clip"}
 
     def get_payload_by_indices(self, indices: list[int]) -> list[dict[str, Any]]:
         """Lấy danh sách payload metadata của các keyframe trực tiếp từ Qdrant theo danh sách idx."""
@@ -164,12 +164,12 @@ class QdrantVectorStore:
         query_vector: list[float],
         k: int = 100,
         video_id: Optional[str] = None,
-        model_name: str = "beit3",
+        model_name: str = "jina",
     ) -> list[tuple[int, float]]:
-        """Tìm kiếm ANN Cosine Similarity trên Qdrant theo Named Vector (beit3 hoặc clip)."""
+        """Tìm kiếm ANN Cosine Similarity trên Qdrant theo Named Vector (jina, beit3 hoặc clip)."""
         target_vector_name = model_name.lower()
         if isinstance(query_vector, dict):
-            query_vector = query_vector.get(target_vector_name) or query_vector.get("beit3") or query_vector.get("clip") or query_vector.get("jina") or list(query_vector.values())[0]
+            query_vector = query_vector.get(target_vector_name) or query_vector.get("jina") or query_vector.get("beit3") or query_vector.get("clip") or list(query_vector.values())[0]
 
         q_vec = np.array(query_vector, dtype=np.float32)
         norm = np.linalg.norm(q_vec)
@@ -188,10 +188,14 @@ class QdrantVectorStore:
         # Tự động ánh xạ sang vector thực tế có trong collection nếu target không tồn tại
         available = self.get_available_vectors()
         if available and target_vector_name not in available:
-            if len(query_list) == 1024 and "beit3" in available:
+            if len(query_list) == 1024 and "jina" in available:
+                target_vector_name = "jina"
+            elif len(query_list) == 1024 and "beit3" in available:
                 target_vector_name = "beit3"
             elif len(query_list) == 1280 and "clip" in available:
                 target_vector_name = "clip"
+            elif "jina" in available:
+                target_vector_name = "jina"
             elif "beit3" in available:
                 target_vector_name = "beit3"
             elif "clip" in available:
@@ -248,7 +252,7 @@ class QdrantVectorStore:
             scores.sort(key=lambda x: x[1], reverse=True)
             return scores[:k]
 
-    def get_vector_by_idx(self, idx: int, model_name: str = "beit3") -> Optional[list[float]]:
+    def get_vector_by_idx(self, idx: int, model_name: str = "jina") -> Optional[list[float]]:
         """Lấy vector embedding của một keyframe theo chỉ số idx."""
         if self.client:
             try:
@@ -261,7 +265,7 @@ class QdrantVectorStore:
                 if res and res[0].vector:
                     v = res[0].vector
                     if isinstance(v, dict):
-                        return v.get(model_name.lower()) or v.get("beit3") or v.get("clip") or v.get("jina") or list(v.values())[0]
+                        return v.get(model_name.lower()) or v.get("jina") or v.get("beit3") or v.get("clip") or list(v.values())[0]
                     return v
             except Exception as e:
                 logger.error("get_vector_by_idx failed: %s", e)
@@ -296,7 +300,7 @@ class QdrantVectorStore:
                 if isinstance(v, dict):
                     vec = v.get(using)
                     if vec is None:
-                        vec = v.get("beit3") or v.get("clip") or v.get("jina")
+                        vec = v.get("jina") or v.get("beit3") or v.get("clip")
                         if vec is None and v:
                             vec = list(v.values())[0]
                 elif v is not None:

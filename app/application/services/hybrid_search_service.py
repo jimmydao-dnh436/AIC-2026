@@ -128,39 +128,67 @@ class HybridSearchService:
                     k=k_fetch,
                 )
 
-            # 3. Hợp nhất 3 Chiều Reciprocal Rank Fusion (3-Way Symmetric RRF)
+            # 3. Hợp nhất 3 Chiều theo cơ chế Conditional Boost (Visual làm gốc, OCR/ASR thưởng có điều kiện)
             active_sources = sum([bool(topk_visual), bool(topk_ocr), bool(topk_asr)])
             if active_sources == 0:
                 return []
             elif active_sources == 1:
                 topk_indices = topk_visual or topk_ocr or topk_asr
             else:
-                # Đa nguồn: Áp dụng RRF trọng số phân cấp toán học chuẩn (Adaptive RRF)
-                if task_mode == "qa":
-                    w_ocr = 1.4
-                    w_asr = 1.3
-                    w_vec = 0.9
-                else:
-                    w_vec = 1.2
-                    w_ocr = 1.0
-                    w_asr = 0.8
                 k_const = 60.0
-
                 map_vec = {idx: r for r, idx in enumerate(topk_visual)}
                 map_ocr = {idx: r for r, idx in enumerate(topk_ocr)}
                 map_asr = {idx: r for r, idx in enumerate(topk_asr)}
 
                 all_unique = list(dict.fromkeys(topk_visual + topk_ocr + topk_asr))
                 rrf_scores = {}
-                for idx in all_unique:
-                    sc = 0.0
-                    if idx in map_vec:
-                        sc += w_vec / (k_const + map_vec[idx])
-                    if idx in map_ocr:
-                        sc += w_ocr / (k_const + map_ocr[idx])
-                    if idx in map_asr:
-                        sc += w_asr / (k_const + map_asr[idx])
-                    rrf_scores[idx] = sc
+
+                has_visual = bool(topk_visual)
+                if has_visual:
+                    # Phương án B (chuẩn TRAKE): Visual là Xương Sống (Backbone).
+                    # Frame phải có điểm thị giác làm mỏ neo; OCR/ASR là điểm thưởng có điều kiện.
+                    w_vec = 1.4
+                    w_ocr = 0.9 if task_mode == "qa" else 0.8
+                    w_asr = 0.8 if task_mode == "qa" else 0.7
+
+                    for idx in all_unique:
+                        sc = 0.0
+                        in_visual = idx in map_vec
+                        in_ocr = idx in map_ocr
+                        in_asr = idx in map_asr
+
+                        if in_visual:
+                            # 1. Điểm nền tảng thị giác vững chắc
+                            base_visual = w_vec / (k_const + map_vec[idx])
+                            sc += base_visual
+
+                            # 2. Thưởng thêm nếu frame này khớp thêm chữ OCR hoặc lời thoại ASR
+                            if in_ocr:
+                                sc += (w_ocr / (k_const + map_ocr[idx])) * 1.5
+                            if in_asr:
+                                sc += (w_asr / (k_const + map_asr[idx])) * 1.2
+                        else:
+                            # Frame chỉ trúng chữ OCR/ASR nhưng HOÀN TOÀN KHÔNG có tương đồng thị giác:
+                            # Giảm điểm với hệ số sàn 0.35 (giống TRAKE Tầng 1) để tránh lấn át frame hình ảnh chuẩn
+                            text_sc = 0.0
+                            if in_ocr:
+                                text_sc += w_ocr / (k_const + map_ocr[idx])
+                            if in_asr:
+                                text_sc += w_asr / (k_const + map_asr[idx])
+                            sc += text_sc * 0.35
+
+                        rrf_scores[idx] = sc
+                else:
+                    # Không có query hình ảnh (người dùng chỉ tìm thuần OCR/ASR)
+                    w_ocr = 1.0
+                    w_asr = 1.0
+                    for idx in all_unique:
+                        sc = 0.0
+                        if idx in map_ocr:
+                            sc += w_ocr / (k_const + map_ocr[idx])
+                        if idx in map_asr:
+                            sc += w_asr / (k_const + map_asr[idx])
+                        rrf_scores[idx] = sc
 
                 sorted_items = sorted(rrf_scores.items(), key=lambda x: x[1], reverse=True)[:k_fetch]
                 topk_indices = [idx for idx, sc in sorted_items]

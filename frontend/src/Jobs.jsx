@@ -271,8 +271,9 @@ export default function Jobs() {
       if (!prev) return prev
       const updatedCandidates = (prev.candidate_videos || []).map(cand => {
         if (cand.video_id !== videoId) return cand
-        const updatedEvents = (cand.aligned_events || []).map(ev => {
-          if (ev.event_index !== eventIndex) return ev
+        const updatedEvents = (cand.aligned_events || []).map((ev, evIdx) => {
+          const currentEvIdx = ev.event_index != null ? ev.event_index : (evIdx + 1)
+          if (currentEvIdx !== eventIndex) return ev
           return {
             ...ev,
             frame_id: newFrameId,
@@ -298,6 +299,41 @@ export default function Jobs() {
         } : prev.stage2_alignment
       }
     })
+
+    // Đồng bộ vào trakeResults để card hiển thị cập nhật ngay lập tức
+    setTrakeResults(prev => {
+      if (!prev || prev.length === 0) return prev
+      return prev.map((item, i) => {
+        const itemEvIdx = item.event_index != null ? item.event_index : (i + 1)
+        if (itemEvIdx !== eventIndex) return item
+        return {
+          ...item,
+          frame_id: newFrameId,
+          frame_stamp: Math.round(newTimestamp * 100) / 100,
+          timestamp_ms: Math.round(newTimestamp * 1000),
+        }
+      })
+    })
+
+    // Đồng bộ vào modal ytUrl nếu đang mở
+    setYtUrl(curr => {
+      if (!curr || typeof curr !== 'object') return curr
+      return {
+        ...curr,
+        frame_id: newFrameId,
+        frame_stamp: newTimestamp,
+        trakeEvents: (curr.trakeEvents || []).map((ev, evIdx) => {
+          const currentEvIdx = ev.event_index != null ? ev.event_index : (evIdx + 1)
+          if (currentEvIdx !== eventIndex) return ev
+          return {
+            ...ev,
+            frame_id: newFrameId,
+            frame_stamp: Math.round(newTimestamp * 100) / 100,
+            timestamp_ms: Math.round(newTimestamp * 1000),
+          }
+        })
+      }
+    })
   }, [])
 
   // Chọn candidate và MỞ VIDEO XEM NGAY LẬP TỨC
@@ -315,6 +351,8 @@ export default function Jobs() {
       frame_stamp: firstEv?.frame_stamp,
       ocr_text: firstEv?.ocr_text,
       asr_text: firstEv?.asr_text,
+      original_submission_code: candidate.submission_code,
+      submission_code: candidate.submission_code,
       trakeEvents: candidate.aligned_events || [],
       onAssignTrakeEvent: (evIdx, fId, stamp, code) => {
         handleUpdateTrakeEvent(candidate.video_id, evIdx, fId, stamp, code)
@@ -1388,7 +1426,23 @@ export default function Jobs() {
                 <button
                   className={styles.btnAction}
                   style={{ background: '#1677ff', color: '#fff', border: 'none', padding: '6px 14px', borderRadius: '6px', cursor: 'pointer', fontWeight: 'bold' }}
-                  onClick={() => setYtUrl({ url: qaResult.evidence_frame.video_url, start: Math.max(0, (qaResult.evidence_frame.frame_stamp || 0) - 2) })}
+                  onClick={() => setYtUrl({
+                    url: qaResult.evidence_frame.video_url,
+                    start: Math.max(0, (qaResult.evidence_frame.frame_stamp || 0) - 2),
+                    video_id: qaResult.evidence_frame.video_id,
+                    frame_id: qaResult.evidence_frame.frame_id,
+                    fps: qaResult.evidence_frame.fps || 25,
+                    frame_stamp: qaResult.evidence_frame.frame_stamp,
+                    ocr_text: qaResult.evidence_frame.ocr_text,
+                    asr_text: qaResult.evidence_frame.asr_text,
+                    answer: qaResult.final_answer || '',
+                    original_submission_code: qaResult.submission_code,
+                    onCopy: (code) => {
+                      navigator.clipboard.writeText(code)
+                      notepadAppend(code)
+                      message.success(`✅ Đã copy + thêm vào Notepad: ${code}`)
+                    }
+                  })}
                 >
                   Play Video Bang Chung
                 </button>
@@ -1894,6 +1948,8 @@ export default function Jobs() {
                                 frame_stamp: ev.frame_stamp,
                                 ocr_text: ev.ocr_text,
                                 asr_text: ev.asr_text,
+                                original_submission_code: activeCandidate?.submission_code,
+                                submission_code: activeCandidate?.submission_code,
                                 trakeEvents: activeCandidate?.aligned_events || [],
                                 onAssignTrakeEvent: (evIdx, fId, stamp, code) => {
                                   handleUpdateTrakeEvent(activeCandidate?.video_id || ev.video_id, evIdx, fId, stamp, code)
@@ -2089,6 +2145,13 @@ export default function Jobs() {
           ocr_text={typeof ytUrl === 'object' ? ytUrl.ocr_text : ''}
           asr_text={typeof ytUrl === 'object' ? ytUrl.asr_text : ''}
           answer={typeof ytUrl === 'object' ? ytUrl.answer : ''}
+          originalSubmissionCode={
+            typeof ytUrl === 'object' && ytUrl.original_submission_code
+              ? ytUrl.original_submission_code
+              : (typeof ytUrl === 'object' && ytUrl.submission_code
+                  ? ytUrl.submission_code
+                  : (taskType === 'trake' ? activeCandidate?.submission_code : ''))
+          }
           trakeEvents={
             typeof ytUrl === 'object' && ytUrl.trakeEvents
               ? ytUrl.trakeEvents

@@ -34,29 +34,67 @@ class QAAnsweringService:
     @staticmethod
     def _clean_question_for_visual(question: str) -> str:
         """
-        Làm sạch câu hỏi tự nhiên thành câu mô tả thị giác phù hợp cho VLM (Jina):
-        Loại bỏ các từ nghi vấn, mệnh lệnh, câu hỏi đàm thoại ở đầu và cuối câu.
+        Làm sạch câu hỏi tự nhiên thành câu mô tả thị giác tối ưu cho mô hình Embedding VLM (Jina):
+        - Nếu câu query gồm nhiều câu (mô tả bối cảnh + câu hỏi kết thúc bằng '?'):
+          Tự động tách câu hỏi ra, lấy câu mô tả bối cảnh làm gốc thị giác và gộp với thực thể cần tìm.
+        - Loại bỏ các từ nghi vấn ('có bao nhiêu', 'ở đâu', 'như thế nào'...), mệnh lệnh ('hãy cho biết'...).
         """
         import re
-        if not question:
+        if not question or not question.strip():
             return ""
-        q = question.strip()
-        # Bỏ dấu hỏi chấm và ký tự đặc biệt ở cuối câu
-        q = re.sub(r'[\?!.,:;"\']+$', '', q).strip()
+        raw = question.strip()
 
-        # Danh sách các cụm từ nghi vấn/mệnh lệnh phổ biến
+        # Tách các câu ngăn cách bởi dấu chấm câu hoặc xuống dòng
+        sentence_parts = [s.strip() for s in re.split(r'(?<=[.!?\n])\s+', raw) if s.strip()]
+
+        question_indicator_re = re.compile(
+            r'(\?|\b(?:có\s+bao\s+nhiêu|bao\s+nhiêu|mấy|ai|ở\s+đâu|nơi\s+nào|khi\s+nào|lúc\s+nào|mấy\s+giờ|như\s+thế\s+nào|thế\s+nào|màu\s+gì|loại\s+gì|chiếc\s+gì|con\s+gì|làm\s+gì|đang\s+làm\s+gì|nghề\s+gì|của\s+ai|có\s+phải|phải\s+không|là\s+gì|tên\s+gì|tên\s+là\s+gì|how\s+many|how\s+much|what|where|when|why|who)\b)',
+            re.IGNORECASE
+        )
+
+        visual_sentences = []
+        question_sentences = []
+
+        for s in sentence_parts:
+            if s.endswith('?') or question_indicator_re.search(s):
+                question_sentences.append(s)
+            else:
+                visual_sentences.append(s)
+
+        # Trường hợp 1: Có câu mô tả bối cảnh riêng và câu hỏi riêng (rất phổ biến trong đề thi AIC)
+        if visual_sentences:
+            desc_text = " ".join(visual_sentences).strip()
+            desc_text = re.sub(r'^(hãy\s+cho\s+biết|cho\s+biết|hãy\s+tìm|tìm\s+xem|tìm\s+kiếm|trong\s+video|trong\s+clip)\s+', '', desc_text, flags=re.IGNORECASE)
+            
+            cleaned_questions = []
+            for qs in question_sentences:
+                cleaned_q = re.sub(r'[\?!.,:;"\']+$', '', qs).strip()
+                cleaned_q = re.sub(r'\b(không\s+tính\s+[^,]+,\s*)', '', cleaned_q, flags=re.IGNORECASE)
+                cleaned_q = re.sub(r'\b(có\s+bao\s+nhiêu|bao\s+nhiêu|mấy|ở\s+đâu|ai|khi\s+nào|như\s+thế\s+nào|là\s+gì)\b', '', cleaned_q, flags=re.IGNORECASE)
+                cleaned_q = re.sub(r'\s+', ' ', cleaned_q).strip()
+                if len(cleaned_q) >= 3 and cleaned_q.lower() not in desc_text.lower():
+                    cleaned_questions.append(cleaned_q)
+
+            if cleaned_questions:
+                res = f"{desc_text} {' '.join(cleaned_questions)}"
+            else:
+                res = desc_text
+            return res.strip()
+
+        # Trường hợp 2: Toàn bộ câu là 1 câu hỏi duy nhất (lọc các từ nghi vấn trong câu)
+        q = raw
+        q = re.sub(r'[\?!.,:;"\']+$', '', q).strip()
         patterns = [
             r'^(hãy\s+cho\s+biết|cho\s+biết|hãy\s+tìm|tìm\s+xem|tìm\s+kiếm|hỏi|trong\s+video|trong\s+clip|đoạn\s+clip|phân\s+cảnh)\s+',
             r'^(ai\s+là|ai\s+đã|ai|người\s+nào\s+là)\s+',
-            r'\s+(là\s+gì|tên\s+là\s+gì|tên\s+gì|ở\s+đâu|nơi\s+nào|lúc\s+nào|khi\s+nào|mấy\s+giờ|bao\s+nhiêu|mấy|như\s+thế\s+nào|thế\s+nào|màu\s+gì|loại\s+gì|chiếc\s+gì|con\s+gì|làm\s+gì|đang\s+làm\s+gì|nghề\s+gì|của\s+ai|có\s+phải\s+không|phải\s+không)$',
+            r'\b(có\s+bao\s+nhiêu|bao\s+nhiêu|mấy|ở\s+đâu|nơi\s+nào|lúc\s+nào|khi\s+nào|mấy\s+giờ|như\s+thế\s+nào|thế\s+nào|màu\s+gì|loại\s+gì|chiếc\s+gì|con\s+gì|làm\s+gì|đang\s+làm\s+gì|nghề\s+gì|của\s+ai|có\s+phải\s+không|phải\s+không|là\s+gì|tên\s+là\s+gì|tên\s+gì)\b',
             r'^(who\s+is|what\s+is|where\s+is|when\s+is|how\s+many|how\s+much|tell\s+me|show\s+me)\s+',
             r'\s+(what|where|when|why|who)$',
         ]
-        res = q
         for pat in patterns:
-            res = re.sub(pat, ' ', res, flags=re.IGNORECASE).strip()
-        res = re.sub(r'\s+', ' ', res).strip()
-        return res if len(res) >= 2 else q
+            q = re.sub(pat, ' ', q, flags=re.IGNORECASE).strip()
+        q = re.sub(r'\s+', ' ', q).strip()
+        return q if len(q) >= 2 else raw
 
     def answer_question(
         self,

@@ -21,11 +21,11 @@ class VectorSearchService:
         # Đọc cấu hình model cho máy này từ biến môi trường ACTIVE_MODEL (mặc định: jina)
         self.active_model = (os.getenv("ACTIVE_MODEL", "jina") or "jina").strip().lower()
         logger.info("=================================================================")
-        logger.info("🎯 KHỞI TẠO SINGLE-MODEL RETRIEVAL: MODEL ACTIVE = [%s]", self.active_model.upper())
+        logger.info("[INIT] KHOI TAO SINGLE-MODEL RETRIEVAL: MODEL ACTIVE = [%s]", self.active_model.upper())
         logger.info("=================================================================")
 
         self.encoder = get_encoder(self.active_model)
-        logger.info("✅ Đã nạp thành công Encoder [%s] duy nhất cho máy này!", self.active_model.upper())
+        logger.info("[OK] Da nap thanh cong Encoder [%s] duy nhat cho may nay!", self.active_model.upper())
 
     def search(
         self,

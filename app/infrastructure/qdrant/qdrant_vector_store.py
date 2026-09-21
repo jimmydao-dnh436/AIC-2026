@@ -64,7 +64,7 @@ class QdrantVectorStore:
     def connect(self):
         """Thiết lập kết nối tới Qdrant client và đảm bảo collection đã được tạo."""
         try:
-            timeout_val = 2.0 if ("localhost" in self.url or "127.0.0.1" in self.url) else 10.0
+            timeout_val = 15.0 if ("localhost" in self.url or "127.0.0.1" in self.url) else 30.0
             self.client = QdrantClient(url=self.url, api_key=self.api_key, timeout=timeout_val)
             self.client.get_collections()
             self._ensure_collection()

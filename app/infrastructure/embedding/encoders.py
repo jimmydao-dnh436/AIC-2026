@@ -1,17 +1,20 @@
 import os
-import logging
-from typing import Optional
-import numpy as np
-import torch
+from dotenv import load_dotenv
+load_dotenv()
 
-os.environ["KMP_DUPLICATE_LIB_OK"] = "TRUE"
-# Định tuyến cache của HuggingFace và PyTorch nếu được cấu hình trong .env
+# Dinh tuyen cache cua HuggingFace va PyTorch truoc khi import transformers
 if os.getenv("HF_HOME"):
     os.environ["HF_HOME"] = os.getenv("HF_HOME")
 if os.getenv("TRANSFORMERS_CACHE"):
     os.environ["TRANSFORMERS_CACHE"] = os.getenv("TRANSFORMERS_CACHE")
 if os.getenv("TORCH_HOME"):
     os.environ["TORCH_HOME"] = os.getenv("TORCH_HOME")
+os.environ["KMP_DUPLICATE_LIB_OK"] = "TRUE"
+
+import logging
+from typing import Optional
+import numpy as np
+import torch
 
 logger = logging.getLogger(__name__)
 
@@ -250,22 +253,39 @@ class JinaEncoder:
         self._load_model()
 
     def _load_model(self):
-        logger.info("⏳ Đang nạp checkpoint Jina Embeddings (%s) vào RAM...", self.model_name)
+        logger.info("[LOAD] Dang nap checkpoint Jina Embeddings (%s) vao RAM...", self.model_name)
         try:
             from transformers import AutoModel
-            self.model = AutoModel.from_pretrained(
-                self.model_name,
-                trust_remote_code=True,
-                torch_dtype=torch.float16 if torch.cuda.is_available() else torch.float32,
-                low_cpu_mem_usage=False,
-            )
+            target_dtype = torch.float16 if torch.cuda.is_available() else torch.float32
+            
+            # 1. Thu nap offline voi local_files_only=True de tranh bi treo do HuggingFace network rate limit
+            try:
+                self.model = AutoModel.from_pretrained(
+                    self.model_name,
+                    trust_remote_code=True,
+                    local_files_only=True,
+                    dtype=target_dtype,
+                    low_cpu_mem_usage=False,
+                )
+                logger.info("[OK] Jina model '%s' da nap offline thanh cong tu local cache!", self.model_name)
+            except Exception as offline_err:
+                logger.warning("[FALLBACK] Khong the nap Jina offline (%s), dang thu ket noi online...", offline_err)
+                self.model = AutoModel.from_pretrained(
+                    self.model_name,
+                    trust_remote_code=True,
+                    local_files_only=False,
+                    dtype=target_dtype,
+                    low_cpu_mem_usage=False,
+                )
+                logger.info("[OK] Jina model '%s' da tai va nap thanh cong!", self.model_name)
+
             if self.device != "cpu":
                 self.model = self.model.to(self.device)
             self.model.eval()
-            logger.info("✅ Jina model '%s' (1024d) đã nạp thành công vào RAM!", self.model_name)
+            logger.info("[READY] Jina model '%s' (1024d) da san sang tren RAM!", self.model_name)
         except Exception as e:
-            logger.error("❌ Lỗi khi nạp Jina Encoder: %s", e)
-            raise RuntimeError(f"Không thể khởi tạo JinaEncoder: {e}")
+            logger.error("[ERROR] Loi khi nap Jina Encoder: %s", e)
+            raise RuntimeError(f"Khong the khoi tao JinaEncoder: {e}")
 
     def encode_text(self, queries: list[str]) -> np.ndarray:
         """Mã hóa danh sách câu truy vấn thành vector đặc trưng 1024 chiều chuẩn hóa L2."""

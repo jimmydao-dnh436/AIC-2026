@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
@@ -13,20 +14,23 @@ logger = logging.getLogger("app.engine")
 async def lifespan(app: FastAPI):
     """Quản lý vòng đời ứng dụng FastAPI: Pre-load mô hình Active duy nhất lên RAM khi khởi động."""
     try:
-        vss = app.container.vector_search_service()
-        active_m = vss.active_model.upper()
-        logger.info("=================================================================")
-        logger.info("🚀 KHỞI ĐỘNG VÀ WARM-UP MÔ HÌNH ACTIVE [%s] LÊN RAM...", active_m)
-        logger.info("=================================================================")
-        # Warm up encoder duy nhất lên RAM với 1 câu mẫu
-        vss.encoder.encode_text(["khoi dong mo hinh tim kiem"])
-        logger.info("🎉 MÔ HÌNH [%s] ĐÃ NẠP SẴN SÀNG 100%% TRÊN RAM - TỐI ƯU HÓA HIỆU NĂNG!", active_m)
-        logger.info("=================================================================")
+        def _warmup():
+            vss = app.container.vector_search_service()
+            active_m = vss.active_model.upper()
+            logger.info("=================================================================")
+            logger.info("[START] KHOI DONG VA WARM-UP MO HINH ACTIVE [%s] LEN RAM...", active_m)
+            logger.info("=================================================================")
+            # Warm up encoder duy nhất lên RAM với 1 câu mẫu
+            vss.encoder.encode_text(["khoi dong mo hinh tim kiem"])
+            logger.info("[READY] MO HINH [%s] DA SAN SANG 100%% TREN RAM - TOI UU HOA HIEU NANG!", active_m)
+            logger.info("=================================================================")
+
+        await asyncio.to_thread(_warmup)
     except Exception as e:
-        logger.warning("Ghi chú khởi động model: %s", e)
+        logger.warning("[WARNING] Ghi chu khoi dong model: %s", e)
     
     yield
-    logger.info("Đang đóng ứng dụng...")
+    logger.info("Dang dong ung dung...")
 
 
 def create_app(container: Container | None = None) -> FastAPI:

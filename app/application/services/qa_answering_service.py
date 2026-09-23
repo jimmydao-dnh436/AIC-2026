@@ -112,26 +112,27 @@ class QAAnsweringService:
         - Tìm kiếm kết hợp OCR và ASR do người dùng chỉ định.
         - Tự động nạp đầy đủ đoạn hội thoại ASR theo timestamp để người dùng quan sát và tự trả lời.
         """
-        if not question or not question.strip():
+        clean_q = question.strip() if question and question.strip() else ""
+        clean_ocr = ocr_query.strip() if ocr_query and ocr_query.strip() else None
+        clean_asr = asr_query.strip() if asr_query and asr_query.strip() else None
+
+        if not clean_q and not clean_ocr and not clean_asr:
             return {
                 "ok": False,
-                "error": "Câu hỏi không được để trống",
+                "error": "Vui lòng nhập câu hỏi hoặc từ khóa OCR/ASR để tìm kiếm",
                 "question": "",
                 "evidence_frame": None,
                 "candidate_frames": [],
                 "results": [],
             }
 
-        clean_q = question.strip()
-        clean_ocr = ocr_query.strip() if ocr_query and ocr_query.strip() else None
-        clean_asr = asr_query.strip() if asr_query and asr_query.strip() else None
-        clean_visual = self._clean_question_for_visual(clean_q)
+        clean_visual = self._clean_question_for_visual(clean_q) if clean_q else None
 
         # 1. Truy xuất đa phương thức qua HybridSearchService (Tốc độ < 0.05s) với task_mode="qa"
         # Lấy dôi dư ứng viên để sau khi deduplicate các frame thuộc cùng đoạn ASR vẫn bảo đảm đủ top_k
         fetch_k = max(int(top_k) * 3, 100)
         candidate_docs = self.hybrid_service.search(
-            query1=clean_visual or clean_q,
+            query1=clean_visual or clean_q or None,
             text=clean_ocr,
             asr_text=clean_asr,
             video_id=video_id_filter,

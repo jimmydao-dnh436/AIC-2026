@@ -203,7 +203,20 @@ async def search_main(
             language=language, model_name=model_name, augment=augment,
             video_id=video_id, k=k,
             exclude_indices=exclude_indices if exclude_indices else None,
+            task_mode=task_type_str,
         )
+
+    # Bổ sung siêu dữ liệu (path, video_url, fps, frame_stamp) từ Qdrant nếu kết quả đến từ Mongo (ocr, asr, similar)
+    if mode in ["ocr", "asr", "similar"] and docs:
+        all_indices = [int(doc.get("idx")) for doc in docs if doc.get("idx") is not None]
+        payloads = vector_service.qdrant_store.get_payload_by_indices(all_indices)
+        payload_map = {int(p.get("idx")): p for p in payloads if p and p.get("idx") is not None}
+        for d in docs:
+            idx = d.get("idx")
+            if idx is not None and int(idx) in payload_map:
+                for k_field, v_field in payload_map[int(idx)].items():
+                    if k_field not in d or not d[k_field]:
+                        d[k_field] = v_field
 
     ranked_docs = reranking_service.rerank_docs(docs, task_type=task_type)
     results = [_normalize_doc(d, idx_rank=i+1) for i, d in enumerate(ranked_docs[:k])]

@@ -25,7 +25,7 @@ async def lifespan(app: FastAPI):
             logger.info("[READY] MO HINH [%s] DA SAN SANG 100%% TREN RAM - TOI UU HOA HIEU NANG!", active_m)
             logger.info("=================================================================")
 
-        await asyncio.to_thread(_warmup)
+        _warmup()
     except Exception as e:
         logger.warning("[WARNING] Ghi chu khoi dong model: %s", e)
     

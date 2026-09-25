@@ -29,8 +29,8 @@ OCR_DIR = os.path.join(DATA_DIR, "ocr", "metadata") if os.path.exists(os.path.jo
 ASR_DIR = os.path.join(DATA_DIR, "metadata_asr_clean")
 JINA_DIR = os.path.join(DATA_DIR, "jina") if os.path.exists(os.path.join(DATA_DIR, "jina")) else DATA_DIR
 
-QDRANT_URL = os.getenv("QDRANT_LOCAL_URL", "http://localhost:6333")
-QDRANT_API_KEY = None
+QDRANT_URL = os.getenv("QDRANT_URL", "http://localhost:6333")
+QDRANT_API_KEY = os.getenv("QDRANT_API_KEY") or None
 MONGO_URI = os.getenv("MONGODB_URI", "mongodb://localhost:27017")
 DB_NAME = os.getenv("MONGODB_DB", "aic-2026")
 QDRANT_COLLECTION = "aic2026_keyframes"
@@ -47,7 +47,7 @@ def setup_db(args, qdrant_client, mongo_db):
     if args.drop:
         print("Xóa dữ liệu cũ...")
         if not args.skip_mongo and mongo_db is not None:
-            mongo_db.frames.drop()
+            mongo_db.ocr.drop()
             mongo_db.asr.drop()
         if not args.skip_qdrant and qdrant_client is not None:
             try:
@@ -56,8 +56,14 @@ def setup_db(args, qdrant_client, mongo_db):
                 pass
 
     if not args.skip_mongo and mongo_db is not None:
-        mongo_db.frames.create_index("idx", unique=True)
-        mongo_db.frames.create_index("video_id")
+        # Ghi vào collection 'ocr' (KHÔNG phải 'frames') để khớp với quy ước mà
+        # app/infrastructure/mongodb/mongo_repository.py thực sự đọc (ưu tiên
+        # ocr_metadata > ocr > frames) và với migrate_atlas_to_local.py /
+        # ingest_single_l25.py. Ghi vào 'frames' khiến dữ liệu vô hình với tìm kiếm
+        # thật nếu collection 'ocr' đã tồn tại.
+        mongo_db.ocr.create_index("idx", unique=True)
+        mongo_db.ocr.create_index("video_id")
+        mongo_db.ocr.create_index([("video_id", 1), ("frame_id", 1)])
         mongo_db.asr.create_index("video_id")
 
     if not args.skip_qdrant and qdrant_client is not None:
@@ -126,7 +132,12 @@ def process_batch(batch_id, args, qdrant_client, mongo_db):
                 item['ocr_text'] = ocr_data[idx]
 
         if not args.skip_mongo and len(metadata) > 0:
-            mongo_db.frames.insert_many(metadata)
+            # Dùng upsert (ReplaceOne) thay vì insert_many để idempotent: chạy lại
+            # batch đã có sẵn (vd batch đã từng nạp qua ingest_single_l25.py vào
+            # 'ocr') sẽ không bị lỗi duplicate key trên unique index 'idx'.
+            from pymongo import ReplaceOne
+            bulk_ops = [ReplaceOne({"idx": item["idx"]}, item, upsert=True) for item in metadata]
+            mongo_db.ocr.bulk_write(bulk_ops, ordered=False)
             total_mongo += len(metadata)
 
         asr_path = os.path.join(ASR_DIR, meta_file)
@@ -166,15 +177,20 @@ def process_batch(batch_id, args, qdrant_client, mongo_db):
                 if not vec_dict:
                     continue
 
+                fs = item.get('frame_stamp')
                 payload = {
                     "idx": item.get('idx'),
                     "video_id": item.get('video_id'),
                     "frame_id": item.get('frame_id'),
                     "fps": item.get('fps'),
-                    "frame_stamp": item.get('frame_stamp'),
+                    "frame_stamp": fs,
+                    "timestamp_ms": int(float(fs) * 1000) if fs else None,
                     "path": item.get('path'),
+                    "video_url": item.get('video_url', ''),
                     "ocr_text": item.get('ocr_text', ''),
-                    "objects": item.get('objects', [])
+                    "objects": item.get('objects', []),
+                    "detection": item.get('detection', []),
+                    "text_description": item.get('text_description', ''),
                 }
 
                 points.append(

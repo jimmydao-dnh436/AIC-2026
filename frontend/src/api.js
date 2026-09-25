@@ -30,6 +30,12 @@ export const getTrakeSpanKeyframes = (videoId, firstFrame, lastFrame, margin = 1
   })
 export const indexFrame            = (data) => API.post('/index', data)
 
+// ── Traffic Analytics (N-collection: object detection + semantic segmentation) ────────────
+export const searchTraffic      = (data)              => API.post('/traffic/search', data)
+export const listTrafficVideos  = ()                   => API.get('/traffic/videos')
+export const getTrafficStats    = (videoId)            => API.get('/traffic/stats', { params: { video_id: videoId } })
+export const getTrafficDetail   = (videoId, frameId)   => API.get('/traffic/detail', { params: { video_id: videoId, frame_id: frameId } })
+
 // ── AIC Eval Server: nộp đáp án ────────────────────────────────────────────
 // format KIS  : { answerSets: [{ answers: [{ mediaItemName, start, end }] }] }
 // format QA   : { answerSets: [{ answers: [{ text: "QA-<answer>-<vid>-<ms>" }] }] }

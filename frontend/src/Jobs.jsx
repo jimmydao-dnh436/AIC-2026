@@ -8,15 +8,18 @@ import YoutubePlayer from './YoutubePlayer'
 import AnsboxKIS from './AnsboxKIS'
 import AnsboxQA from './AnsboxQA'
 import AnsboxTRAKE from './AnsboxTRAKE'
+import TrafficPanel from './TrafficPanel'
+import TrafficDetectionModal from './TrafficDetectionModal'
 import { searchFrames, listVideos, checkHealth, answerQA, alignTRAKE, getTrakeSpanKeyframes } from './api'
 
 const { Option } = Select
 
 // ── Task types (Khong dung icon) ─────────────────────────────────────────────
 const TASK_TYPES = [
-  { key: 'kis',   label: '1. Textual KIS', desc: 'Tim kiem 1 khung hinh duy nhat tu mo ta van ban' },
-  { key: 'qa',    label: '2. Q&A',         desc: 'Hoi - Dap va trich xuat 1 cau tra loi tu video' },
-  { key: 'trake', label: '3. TRAKE',       desc: 'Can chinh chuoi su kien Event 1..4 theo thoi gian' },
+  { key: 'kis',     label: '1. Textual KIS',     desc: 'Tim kiem 1 khung hinh duy nhat tu mo ta van ban' },
+  { key: 'qa',      label: '2. Q&A',             desc: 'Hoi - Dap va trich xuat 1 cau tra loi tu video' },
+  { key: 'trake',   label: '3. TRAKE',           desc: 'Can chinh chuoi su kien Event 1..4 theo thoi gian' },
+  { key: 'traffic', label: '4. Traffic Analytics', desc: 'Duyet/loc khung hinh camera giao thong theo so xe, mat do...' },
 ]
 
 // ── Chuan hoa ket qua tra ve tu API (Ho tro ca Flat va Nested Dict) ───────────
@@ -37,6 +40,7 @@ function normalizeResult(r) {
     frame_stamp:     payload.frame_stamp ?? r.frame_stamp ?? null,
     fps:             payload.fps ?? r.fps ?? 25,
     path:            payload.path ?? r.path ?? null,
+    traffic:         payload.traffic ?? null,
     answer:          r.answer ?? payload.answer ?? '',
     submission_code: r.submission_code ?? payload.submission_code ?? '',
     _raw:            r,
@@ -82,6 +86,17 @@ export default function Jobs() {
   const [kisPage,        setKisPage]        = useState(1)
   const [kisLoading,     setKisLoading]     = useState(false)
   const [kisAdvanced,    setKisAdvanced]    = useState(false)
+
+  // ── Tab 1: KIS Traffic Filter (chi ap dung cho 298 video N-collection - xem TrafficPanel) ──
+  const [kisMinCarCount,       setKisMinCarCount]       = useState('')
+  const [kisMinPersonCount,    setKisMinPersonCount]    = useState('')
+  const [kisMinVehicleCount,   setKisMinVehicleCount]   = useState('')
+  const [kisMinRoadRatio,      setKisMinRoadRatio]      = useState('')
+  const [kisMinVehicleRatio,   setKisMinVehicleRatio]   = useState('')
+  const [kisMinTrafficDensity, setKisMinTrafficDensity] = useState('')
+
+  // ── Tab 4: Traffic Analytics - chi 1 state duy nhat can chia se voi Jobs.jsx (modal chi tiet) ──
+  const [trafficDetailFrame, setTrafficDetailFrame] = useState(null)
 
   // ── Tab 2: QA Independent State (Pure Evidence Retrieval + User Answer) ────
   const [qaQuery,        setQaQuery]        = useState('')
@@ -437,9 +452,29 @@ export default function Jobs() {
   }, [])
 
   // ── Do Search for KIS ──────────────────────────────────────────────────────
+  // Gom cac nguong traffic filter KIS thanh 1 dict {min_car_count: 3, ...} - chi gui field nao
+  // nguoi dung thuc su nhap (rong = khong loc theo field do). Chi ap dung cho 298 video
+  // N-collection co du lieu traffic (xem scripts/ingest_traffic_detections.py).
+  const buildKisTrafficFilter = useCallback(() => {
+    const raw = {
+      min_car_count: kisMinCarCount,
+      min_person_count: kisMinPersonCount,
+      min_vehicle_count: kisMinVehicleCount,
+      min_road_ratio: kisMinRoadRatio,
+      min_vehicle_ratio: kisMinVehicleRatio,
+      min_traffic_density: kisMinTrafficDensity,
+    }
+    const filter = {}
+    for (const [k, v] of Object.entries(raw)) {
+      if (v !== '' && v !== null && v !== undefined && !isNaN(Number(v))) filter[k] = Number(v)
+    }
+    return Object.keys(filter).length > 0 ? filter : undefined
+  }, [kisMinCarCount, kisMinPersonCount, kisMinVehicleCount, kisMinRoadRatio, kisMinVehicleRatio, kisMinTrafficDensity])
+
   const doKisSearch = useCallback(async () => {
-    if (!kisQuery.trim() && !kisOcrQuery.trim() && !kisAsrQuery.trim()) {
-      message.warning('Vui long nhap noi dung mo ta hoac tu khoa OCR/ASR de tim kiem!')
+    const trafficFilter = buildKisTrafficFilter()
+    if (!kisQuery.trim() && !kisOcrQuery.trim() && !kisAsrQuery.trim() && !trafficFilter) {
+      message.warning('Vui long nhap noi dung mo ta, tu khoa OCR/ASR, hoac it nhat 1 nguong traffic de tim kiem!')
       return
     }
     setKisLoading(true)
@@ -470,6 +505,7 @@ export default function Jobs() {
         query_text: kisQuery.trim() || undefined,
         ocr_query: kisOcrQuery.trim() || undefined,
         asr_query: kisAsrQuery.trim() || undefined,
+        traffic_filter: trafficFilter,
         exclude_point_ids: excludeIds.length > 0 ? excludeIds : undefined,
       }
       const resp = await searchFrames(payload)
@@ -483,7 +519,7 @@ export default function Jobs() {
     } finally {
       setKisLoading(false)
     }
-  }, [kisQuery, kisOcrQuery, kisAsrQuery, kisVideoFilter, topK, model, kisBlacklist])
+  }, [kisQuery, kisOcrQuery, kisAsrQuery, kisVideoFilter, topK, model, kisBlacklist, buildKisTrafficFilter])
 
   // ── Do Search for QA ───────────────────────────────────────────────────────
   const doQaSearch = useCallback(async () => {
@@ -1097,7 +1133,11 @@ export default function Jobs() {
                   <button
                     className={styles.btnSecondary}
                     style={{ height: '44px', padding: '0 18px' }}
-                    onClick={() => { setKisQuery(''); setKisOcrQuery(''); setKisAsrQuery(''); setKisVideoFilter(''); setKisResults([]); }}
+                    onClick={() => {
+                      setKisQuery(''); setKisOcrQuery(''); setKisAsrQuery(''); setKisVideoFilter(''); setKisResults([])
+                      setKisMinCarCount(''); setKisMinPersonCount(''); setKisMinVehicleCount('')
+                      setKisMinRoadRatio(''); setKisMinVehicleRatio(''); setKisMinTrafficDensity('')
+                    }}
                   >
                     Reset
                   </button>
@@ -1151,11 +1191,87 @@ export default function Jobs() {
                         ))}
                       </Select>
                     </div>
+
+                    {/* Traffic filter - chi ap dung cho 298 video N-collection (camera giao thong) */}
+                    <div className={styles.advField}>
+                      <span className={styles.advLabel}>So xe hoi toi thieu (car) [N-collection]:</span>
+                      <input
+                        className={styles.advInput}
+                        type="number"
+                        placeholder="vd: 3"
+                        value={kisMinCarCount}
+                        onChange={e => setKisMinCarCount(e.target.value)}
+                        onKeyDown={e => { if (e.key === 'Enter') doKisSearch() }}
+                      />
+                    </div>
+                    <div className={styles.advField}>
+                      <span className={styles.advLabel}>So nguoi toi thieu (person) [N-collection]:</span>
+                      <input
+                        className={styles.advInput}
+                        type="number"
+                        placeholder="vd: 5"
+                        value={kisMinPersonCount}
+                        onChange={e => setKisMinPersonCount(e.target.value)}
+                        onKeyDown={e => { if (e.key === 'Enter') doKisSearch() }}
+                      />
+                    </div>
+                    <div className={styles.advField}>
+                      <span className={styles.advLabel}>Tong so phuong tien toi thieu [N-collection]:</span>
+                      <input
+                        className={styles.advInput}
+                        type="number"
+                        placeholder="vd: 8"
+                        value={kisMinVehicleCount}
+                        onChange={e => setKisMinVehicleCount(e.target.value)}
+                        onKeyDown={e => { if (e.key === 'Enter') doKisSearch() }}
+                      />
+                    </div>
+                    <div className={styles.advField}>
+                      <span className={styles.advLabel}>Ti le vung duong toi thieu (0-1) [N-collection]:</span>
+                      <input
+                        className={styles.advInput}
+                        type="number"
+                        step="any"
+                        placeholder="vd: 0.4"
+                        value={kisMinRoadRatio}
+                        onChange={e => setKisMinRoadRatio(e.target.value)}
+                        onKeyDown={e => { if (e.key === 'Enter') doKisSearch() }}
+                      />
+                    </div>
+                    <div className={styles.advField}>
+                      <span className={styles.advLabel}>Ti le vung phuong tien toi thieu (0-1) [N-collection]:</span>
+                      <input
+                        className={styles.advInput}
+                        type="number"
+                        step="any"
+                        placeholder="vd: 0.15"
+                        value={kisMinVehicleRatio}
+                        onChange={e => setKisMinVehicleRatio(e.target.value)}
+                        onKeyDown={e => { if (e.key === 'Enter') doKisSearch() }}
+                      />
+                    </div>
+                    <div className={styles.advField}>
+                      <span className={styles.advLabel}>Mat do giao thong toi thieu [N-collection]:</span>
+                      <input
+                        className={styles.advInput}
+                        type="number"
+                        step="any"
+                        placeholder="vd: 0.3"
+                        value={kisMinTrafficDensity}
+                        onChange={e => setKisMinTrafficDensity(e.target.value)}
+                        onKeyDown={e => { if (e.key === 'Enter') doKisSearch() }}
+                      />
+                    </div>
                   </div>
                 )}
               </div>
             </div>
           </div>
+        )}
+
+        {/* ── TAB 4: TRAFFIC ANALYTICS PANEL ── */}
+        {taskType === 'traffic' && (
+          <TrafficPanel onOpenDetail={setTrafficDetailFrame} />
         )}
 
         {/* ── TAB 2: QA SEARCH PANEL ── */}
@@ -2131,6 +2247,13 @@ export default function Jobs() {
           open={inforOpen}
           onClose={() => setInforOpen(false)}
           data={selectedFrame}
+        />
+      )}
+
+      {trafficDetailFrame && (
+        <TrafficDetectionModal
+          frame={trafficDetailFrame}
+          onClose={() => setTrafficDetailFrame(null)}
         />
       )}
 

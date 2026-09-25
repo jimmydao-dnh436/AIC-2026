@@ -5,16 +5,13 @@ Port (Abstract Interface) — Embedding Encoder
 Infrastructure sẽ implement bằng CLIP hoặc BEiT3.
 """
 from abc import ABC, abstractmethod
+import numpy as np
 
 
 class EmbeddingPort(ABC):
+    """Abstract Interface định nghĩa contract mã hóa văn bản thành vector embedding."""
 
     @abstractmethod
-    async def encode_text(self, text: str) -> list[float]:
-        """Encode câu text thành embedding vector."""
-        ...
-
-    @abstractmethod
-    async def encode_image(self, image_path: str) -> list[float]:
-        """Encode ảnh keyframe thành embedding vector."""
+    def encode_text(self, queries: list[str]) -> np.ndarray:
+        """Encode danh sách câu truy vấn thành mảng vector đặc trưng [N, D] chuẩn hóa L2."""
         ...

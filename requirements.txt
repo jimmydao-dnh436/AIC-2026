@@ -16,3 +16,4 @@ peft>=0.11
 einops>=0.7
 open_clip_torch>=2.24
 python-dotenv>=1.0
+pyarrow>=14.0

@@ -7,46 +7,69 @@ Tầng Infrastructure (Qdrant) sẽ implement interface này.
 → Giúp Domain/Service layer hoàn toàn độc lập với Qdrant.
 """
 from abc import ABC, abstractmethod
-from typing import Optional
-from app.domain.entities.keyframe import Keyframe
-from app.domain.entities.search_result import SearchResult
+from typing import Optional, Any
+import numpy as np
 
 
 class VectorStorePort(ABC):
+    """Port (Abstract Interface) định nghĩa contract cho Vector Store (Qdrant)."""
 
     @abstractmethod
-    async def upsert(self, keyframe: Keyframe, vector: list[float]) -> str:
-        """Lưu hoặc cập nhật 1 keyframe (vector + payload) vào database.
-        Trả về point_id."""
-        ...
-
-    @abstractmethod
-    async def vector_search(
+    def vector_search(
         self,
         query_vector: list[float],
-        top_k: int = 10,
+        k: int = 100,
         video_id: Optional[str] = None,
-    ) -> list[SearchResult]:
-        """Vector similarity search (ANN) — dùng cho Text Retrieval và Similar Frame."""
+        model_name: str = "jina",
+    ) -> list[tuple[int, float]]:
+        """ANN vector similarity search."""
         ...
 
     @abstractmethod
-    async def fulltext_search(
+    def get_payload_by_indices(self, indices: list[int]) -> list[dict[str, Any]]:
+        """Lấy danh sách payload metadata theo danh sách idx."""
+        ...
+
+    @abstractmethod
+    def get_vector_by_idx(self, idx: int, model_name: str = "jina") -> Optional[list[float]]:
+        """Lấy vector embedding của 1 keyframe theo idx."""
+        ...
+
+    @abstractmethod
+    def video_matrix(self, video_id: str, using: str = "jina") -> tuple[list[int], list[int], list[dict], np.ndarray]:
+        """Lấy toàn bộ keyframe của 1 video cùng ma trận vector đặc trưng [T, D]."""
+        ...
+
+    @abstractmethod
+    def temporal_neighbors(self, video_id: str, keyframe_order: int, window: int = 10) -> list[dict]:
+        """Lấy danh sách các keyframe lân cận theo thứ tự thời gian."""
+        ...
+
+    @abstractmethod
+    def upsert_point(self, idx: int, vector: list[float], payload: Optional[dict[str, Any]] = None) -> bool:
+        """Nạp một keyframe vector và payload vào collection."""
+        ...
+
+    @abstractmethod
+    def set_payload_batch(self, updates: dict[str, dict[str, Any]]) -> int:
+        """Merge thêm các trường payload vào các điểm đã tồn tại (KHÔNG cần vector).
+
+        Args:
+            updates: {point_id (str): {field: value, ...}} - mỗi point_id được set_payload
+                     riêng với đúng bộ field của nó (giá trị khác nhau giữa các điểm).
+
+        Trả về số điểm đã cập nhật thành công.
+        """
+        ...
+
+    @abstractmethod
+    def structured_filter_search(
         self,
-        field: str,           # "ocr_text" hoặc "asr_text"
-        query: str,
-        top_k: int = 10,
+        range_filters: dict[str, tuple[Optional[float], Optional[float]]],
         video_id: Optional[str] = None,
-    ) -> list[SearchResult]:
-        """Full-text search (BM25) trên payload field — dùng cho OCR/ASR Search."""
-        ...
-
-    @abstractmethod
-    async def get_by_id(self, point_id: str) -> Optional[Keyframe]:
-        """Lấy 1 keyframe theo point_id — dùng khi cần lấy vector để similar search."""
-        ...
-
-    @abstractmethod
-    async def list_video_ids(self) -> list[str]:
-        """Lấy danh sách tất cả video_id distinct trong collection."""
+        k: int = 100,
+    ) -> list[int]:
+        """Lọc theo các điều kiện khoảng số (Range) trên payload (vd: det_car_count >= 3),
+        trả về danh sách idx khớp - cùng "hợp đồng trả về" với mongo_repo.fuzzy_search(),
+        để cắm thẳng vào cơ chế hợp nhất RRF hiện có trong HybridSearchService."""
         ...

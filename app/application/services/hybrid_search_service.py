@@ -40,13 +40,22 @@ class HybridSearchService:
         skip_llm: bool = True,
         exclude_indices: Optional[set[int]] = None,
         task_mode: str = "kis",
+        traffic_filter: Optional[dict[str, float]] = None,
     ) -> list[dict[str, Any]]:
-        """Thực hiện tìm kiếm lai (3-Way Multimodal Hybrid Search) kết hợp Hình ảnh (Vector), Chữ viết (OCR) và Lời thoại (ASR).
+        """Thực hiện tìm kiếm lai (Multimodal Hybrid Search) kết hợp Hình ảnh (Vector), Chữ viết (OCR),
+        Lời thoại (ASR), và (2026-09-25) tuỳ chọn thêm luồng thứ 4: thuộc tính Traffic
+        Detection/Segmentation (298 video N-collection - vd "chỉ lấy frame có >3 xe hơi").
 
         Args:
             exclude_indices: Tập hợp các idx (int) của frame cần bỏ qua trong kết quả.
                              Backend sẽ tìm k + len(exclude_indices) kết quả rồi lọc bỏ,
                              đảm bảo kết quả trả về luôn đủ k frame MỚI.
+            traffic_filter: dict {tên_field_payload_thật: giá_trị_min}, vd {"det_car_count": 3.0}
+                             (đã được router.py._resolve_traffic_filter() ánh xạ từ tên hiển thị
+                             "min_car_count" sang tên field thật) - CHỈ áp dụng cho luồng KHÔNG
+                             temporal_fuzzy (TRAKE tuần tự không hỗ trợ traffic_filter ở bản này,
+                             xem docstring router.py). None/rỗng = không lọc traffic gì cả (hành vi
+                             cũ, không đổi).
         """
         # Tính toán k thực tế cần fetch để sau khi loại bỏ blacklist vẫn còn đủ k kết quả
         exclude_set: set[int] = exclude_indices or set()
@@ -128,66 +137,90 @@ class HybridSearchService:
                     k=k_fetch,
                 )
 
-            # 3. Hợp nhất 3 Chiều theo cơ chế Conditional Boost (Visual làm gốc, OCR/ASR thưởng có điều kiện)
-            active_sources = sum([bool(topk_visual), bool(topk_ocr), bool(topk_asr)])
+            # Luồng 4 (2026-09-25): Thuộc tính Traffic Detection/Segmentation (chỉ 298 video
+            # N-collection có dữ liệu - xem scripts/ingest_traffic_detections.py). Cùng "hợp đồng
+            # trả về" list[int] idx với 3 luồng trên, nên fuse được ngay bằng RRF như 1 nguồn thứ 4,
+            # không cần abstraction riêng - xem structured_filter_search() trong qdrant_vector_store.py.
+            topk_traffic = []
+            if traffic_filter:
+                range_filters = {f: (v, None) for f, v in traffic_filter.items()}
+                topk_traffic = self.vector_service.qdrant_store.structured_filter_search(
+                    range_filters=range_filters, video_id=video_id, k=k_fetch,
+                )
+
+            # 3. Hợp nhất Đa Chiều theo cơ chế Conditional Boost (Visual làm gốc, OCR/ASR/Traffic thưởng có điều kiện)
+            active_sources = sum([bool(topk_visual), bool(topk_ocr), bool(topk_asr), bool(topk_traffic)])
             if active_sources == 0:
                 return []
             elif active_sources == 1:
-                topk_indices = topk_visual or topk_ocr or topk_asr
+                topk_indices = topk_visual or topk_ocr or topk_asr or topk_traffic
             else:
                 k_const = 60.0
                 map_vec = {idx: r for r, idx in enumerate(topk_visual)}
                 map_ocr = {idx: r for r, idx in enumerate(topk_ocr)}
                 map_asr = {idx: r for r, idx in enumerate(topk_asr)}
+                map_traffic = {idx: r for r, idx in enumerate(topk_traffic)}
 
-                all_unique = list(dict.fromkeys(topk_visual + topk_ocr + topk_asr))
+                all_unique = list(dict.fromkeys(topk_visual + topk_ocr + topk_asr + topk_traffic))
                 rrf_scores = {}
 
                 has_visual = bool(topk_visual)
                 if has_visual:
                     # Phương án B (chuẩn TRAKE): Visual là Xương Sống (Backbone).
-                    # Frame phải có điểm thị giác làm mỏ neo; OCR/ASR là điểm thưởng có điều kiện.
+                    # Frame phải có điểm thị giác làm mỏ neo; OCR/ASR/Traffic là điểm thưởng có điều kiện.
                     w_vec = 1.4
                     w_ocr = 0.9 if task_mode == "qa" else 0.8
                     w_asr = 0.8 if task_mode == "qa" else 0.7
+                    # Traffic là tín hiệu THUỘC TÍNH có cấu trúc (không mờ như text fuzzy-match), nên
+                    # trọng số cao hơn OCR/ASR nhưng thấp hơn visual - đặt giữa w_ocr và w_asr theo plan.
+                    w_traffic = 1.3
 
                     for idx in all_unique:
                         sc = 0.0
                         in_visual = idx in map_vec
                         in_ocr = idx in map_ocr
                         in_asr = idx in map_asr
+                        in_traffic = idx in map_traffic
 
                         if in_visual:
                             # 1. Điểm nền tảng thị giác vững chắc
                             base_visual = w_vec / (k_const + map_vec[idx])
                             sc += base_visual
 
-                            # 2. Thưởng thêm nếu frame này khớp thêm chữ OCR hoặc lời thoại ASR
+                            # 2. Thưởng thêm nếu frame này khớp thêm chữ OCR, lời thoại ASR, hoặc
+                            # thuộc tính traffic (thứ tự hệ số thưởng: OCR 1.5 > Traffic 1.4 > ASR 1.2)
                             if in_ocr:
                                 sc += (w_ocr / (k_const + map_ocr[idx])) * 1.5
+                            if in_traffic:
+                                sc += (w_traffic / (k_const + map_traffic[idx])) * 1.4
                             if in_asr:
                                 sc += (w_asr / (k_const + map_asr[idx])) * 1.2
                         else:
-                            # Frame chỉ trúng chữ OCR/ASR nhưng HOÀN TOÀN KHÔNG có tương đồng thị giác:
+                            # Frame chỉ trúng chữ OCR/ASR/traffic nhưng HOÀN TOÀN KHÔNG có tương đồng thị giác:
                             # Giảm điểm với hệ số sàn 0.35 (giống TRAKE Tầng 1) để tránh lấn át frame hình ảnh chuẩn
                             text_sc = 0.0
                             if in_ocr:
                                 text_sc += w_ocr / (k_const + map_ocr[idx])
+                            if in_traffic:
+                                text_sc += w_traffic / (k_const + map_traffic[idx])
                             if in_asr:
                                 text_sc += w_asr / (k_const + map_asr[idx])
                             sc += text_sc * 0.35
 
                         rrf_scores[idx] = sc
                 else:
-                    # Không có query hình ảnh (người dùng chỉ tìm thuần OCR/ASR)
+                    # Không có query hình ảnh (người dùng chỉ tìm thuần OCR/ASR/traffic)
                     w_ocr = 1.0
                     w_asr = 1.0
+                    w_traffic = 1.0
                     for idx in all_unique:
                         sc = 0.0
                         if idx in map_ocr:
                             sc += w_ocr / (k_const + map_ocr[idx])
                         if idx in map_asr:
                             sc += w_asr / (k_const + map_asr[idx])
+                        if idx in map_traffic:
+                            sc += w_traffic / (k_const + map_traffic[idx])
                         rrf_scores[idx] = sc
 
                 sorted_items = sorted(rrf_scores.items(), key=lambda x: x[1], reverse=True)[:k_fetch]

@@ -21,6 +21,39 @@ from app.infrastructure.qdrant.qdrant_vector_store import QdrantVectorStore
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
+# Ánh xạ tên field "min_*" phía frontend (KIS advanced filter / tab Traffic Analytics) sang đúng
+# tên field payload thật đã được scripts/ingest_traffic_detections.py ghi vào Qdrant/Mongo. Chỉ
+# áp dụng cho 298 video N-collection có dữ liệu detection/segmentation.
+TRAFFIC_MIN_FIELD_MAP: dict[str, str] = {
+    "min_car_count": "det_car_count",
+    "min_person_count": "det_person_count",
+    "min_motorcycle_count": "det_motorcycle_count",
+    "min_bus_count": "det_bus_count",
+    "min_truck_count": "det_truck_count",
+    "min_bicycle_count": "det_bicycle_count",
+    "min_vehicle_count": "vehicle_count",
+    "min_road_ratio": "seg_road",
+    "min_vehicle_ratio": "seg_vehicle_ratio",
+    "min_traffic_density": "traffic_density_proxy",
+}
+
+
+def _resolve_traffic_filter(raw: Optional[dict[str, Any]]) -> Optional[dict[str, float]]:
+    """Chuyển dict {min_car_count: 3, ...} (tên hiển thị) sang {det_car_count: 3.0, ...} (tên
+    field payload thật) - bỏ qua key không nhận diện được hoặc giá trị rỗng/không hợp lệ."""
+    if not raw or not isinstance(raw, dict):
+        return None
+    resolved: dict[str, float] = {}
+    for key, val in raw.items():
+        field = TRAFFIC_MIN_FIELD_MAP.get(key, key if key in TRAFFIC_MIN_FIELD_MAP.values() else None)
+        if not field or val is None or val == "":
+            continue
+        try:
+            resolved[field] = float(val)
+        except (TypeError, ValueError):
+            continue
+    return resolved or None
+
 # Pattern nhận diện prefix event linh hoạt: E1, E1:, Event 1, Sự kiện 1, 1., 1), 2) ...
 _EVENT_PREFIX_RE = re.compile(
     r'^(?:(?:E|Event|Sự kiện|Su kien)\s*\d+[:\.\-\)\s]\s*|\d+[:\.\)]\s*)',
@@ -134,12 +167,15 @@ async def search_main(
     ocr_query = data.get("ocr_query") or data.get("ocr_filter") or data.get("text") or (query_text if mode == "ocr" else None)
     asr_query = data.get("asr_query") or data.get("audio_query") or data.get("asr_text") or (query_text if mode == "asr" else None)
     similar_id = data.get("similar_to_point_id") or data.get("similar_point_id") or data.get("point_id")
+    traffic_filter = _resolve_traffic_filter(data.get("traffic_filter"))
 
-    # Tự động nhận diện search riêng bằng OCR hoặc ASR khi người dùng chỉ nhập 1 nguồn duy nhất
+    # Tự động nhận diện search riêng bằng OCR hoặc ASR khi người dùng chỉ nhập 1 nguồn duy nhất.
+    # Không tự chuyển sang mode "ocr"/"asr" thuần nếu có traffic_filter - 2 mode đó KHÔNG hỗ trợ
+    # lọc traffic (chỉ hybrid_service.search() mới có luồng thứ 4 xử lý traffic_filter).
     if mode in ["text", "hybrid", None, ""]:
-        if ocr_query and not query_text and not asr_query:
+        if ocr_query and not query_text and not asr_query and not traffic_filter:
             mode = "ocr"
-        elif asr_query and not query_text and not ocr_query:
+        elif asr_query and not query_text and not ocr_query and not traffic_filter:
             mode = "asr"
 
     video_id = data.get("video_id_filter") or data.get("video_id") or data.get("L")
@@ -203,6 +239,7 @@ async def search_main(
             language=language, model_name=model_name, augment=augment,
             video_id=video_id, k=k,
             exclude_indices=exclude_indices if exclude_indices else None,
+            traffic_filter=traffic_filter,
         )
 
     ranked_docs = reranking_service.rerank_docs(docs, task_type=task_type)
@@ -455,6 +492,20 @@ def _normalize_doc(d: dict[str, Any], idx_rank: int = 1) -> dict[str, Any]:
 
     score = float(d.get("score", 1.0 / (idx_rank + 1)))
 
+    # Thuộc tính Traffic Detection/Segmentation (chỉ có ở 298 video N-collection đã được
+    # scripts/ingest_traffic_detections.py set_payload) - chỉ đính kèm bản tóm tắt nhẹ để hiển
+    # thị badge nhanh trên KIS ("🚗 3"); danh sách bbox đầy đủ lấy lười qua GET /api/traffic/detail.
+    traffic = None
+    if d.get("has_traffic_data") or any(k in d for k in ("vehicle_count", "seg_road", "traffic_density_proxy")):
+        traffic = {
+            "vehicle_count": d.get("vehicle_count"),
+            "det_car_count": d.get("det_car_count"),
+            "det_person_count": d.get("det_person_count"),
+            "seg_road": d.get("seg_road"),
+            "seg_vehicle_ratio": d.get("seg_vehicle_ratio"),
+            "traffic_density_proxy": d.get("traffic_density_proxy"),
+        }
+
     return {
         "point_id": str(idx),
         "id": str(idx),
@@ -473,5 +524,78 @@ def _normalize_doc(d: dict[str, Any], idx_rank: int = 1) -> dict[str, Any]:
             "frame_stamp": frame_stamp,
             "fps": d.get("fps", 25),
             "path": d.get("path") or "",
+            "traffic": traffic,
         }
     }
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Traffic Analytics (N-collection): browse/filter theo thuộc tính detection/segmentation.
+# Dữ liệu được nạp bởi scripts/ingest_traffic_detections.py - xem docstring script đó và
+# /root/.claude/plans/dreamy-cuddling-newt.md để biết bối cảnh đầy đủ.
+# ─────────────────────────────────────────────────────────────────────────────
+@router.post("/traffic/search", tags=["traffic"])
+@router.post("/api/traffic/search", tags=["traffic"])
+@inject
+async def search_traffic(
+    request: Request,
+    qdrant_store: QdrantVectorStore = Depends(Provide[Container.qdrant_store]),
+) -> dict:
+    """Duyệt/lọc thuần theo thuộc tính traffic (không hợp nhất RRF với visual/OCR/ASR) - phục vụ
+    lưới khung hình của tab Traffic Analytics."""
+    data = await request.json() or {}
+    traffic_filter = _resolve_traffic_filter(data.get("filters") or data.get("traffic_filter"))
+    if not traffic_filter:
+        return {"ok": False, "error": "Cần ít nhất 1 điều kiện lọc traffic (vd: min_car_count).", "count": 0, "results": []}
+
+    video_id = data.get("video_id") or data.get("video_id_filter")
+    k = int(data.get("top_k") or data.get("k") or 100)
+
+    indices = qdrant_store.structured_filter_search(
+        range_filters={f: (v, None) for f, v in traffic_filter.items()},
+        video_id=video_id,
+        k=k,
+    )
+    docs = qdrant_store.get_payload_by_indices(indices)
+    results = [_normalize_doc(d, idx_rank=i + 1) for i, d in enumerate(docs[:k])]
+    return {"ok": True, "count": len(results), "total": len(results), "data": {"results": results}, "results": results}
+
+
+@router.get("/traffic/videos", tags=["traffic"])
+@router.get("/api/traffic/videos", tags=["traffic"])
+@inject
+def list_traffic_videos(
+    mongo_repo: MongoMetadataRepository = Depends(Provide[Container.mongo_repo]),
+) -> dict:
+    """Danh sách video_id thuộc N-collection hiện có dữ liệu traffic (để hiển thị bộ chọn video)."""
+    video_ids = mongo_repo.list_traffic_video_ids()
+    return {"ok": True, "video_ids": video_ids, "data": {"video_ids": video_ids}, "total": len(video_ids)}
+
+
+@router.get("/traffic/stats", tags=["traffic"])
+@router.get("/api/traffic/stats", tags=["traffic"])
+@inject
+def get_traffic_stats(
+    video_id: str,
+    mongo_repo: MongoMetadataRepository = Depends(Provide[Container.mongo_repo]),
+) -> dict:
+    """Chuỗi thời gian các chỉ số traffic (vehicle_count, traffic_density_proxy, ...) của 1 video -
+    dùng vẽ biểu đồ mật độ phương tiện theo thời gian trên tab Traffic Analytics."""
+    stats = mongo_repo.get_traffic_stats(video_id)
+    return {"ok": True, "video_id": video_id, "count": len(stats), "data": {"stats": stats}, "stats": stats}
+
+
+@router.get("/traffic/detail", tags=["traffic"])
+@router.get("/api/traffic/detail", tags=["traffic"])
+@inject
+def get_traffic_detail(
+    video_id: str,
+    frame_id: int,
+    mongo_repo: MongoMetadataRepository = Depends(Provide[Container.mongo_repo]),
+) -> dict:
+    """Chi tiết đầy đủ 1 frame (mọi det_<class>_count, seg_<class>, mảng 'detections' bbox) -
+    dùng cho modal xem chi tiết bounding box + tỉ lệ phân vùng."""
+    detail = mongo_repo.get_traffic_detail(video_id, frame_id)
+    if detail is None:
+        return {"ok": False, "error": f"Không tìm thấy dữ liệu traffic cho {video_id}/{frame_id}", "data": None}
+    return {"ok": True, "video_id": video_id, "frame_id": frame_id, "data": detail}

@@ -9,3 +9,14 @@ services:
     volumes:
       - ./qdrant_storage:/qdrant/storage:z
     restart: unless-stopped
+
+  # ── MongoDB Database (Lưu trữ OCR & ASR Metadata 100% cục bộ) ──────────────
+  mongodb:
+    image: mongo:7.0
+    container_name: aic2026-mongodb
+    ports:
+      - "27017:27017"
+    volumes:
+      - ./mongodb_data:/data/db
+    restart: unless-stopped
+

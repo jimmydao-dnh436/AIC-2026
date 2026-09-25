@@ -63,7 +63,6 @@ def update_ocr_data(args, qdrant_client, mongo_db, batch_filter=None, video_filt
     print(f"Tìm thấy {len(ocr_files)} file OCR cần đồng bộ...")
 
     total_updated = 0
-
     for meta_file in ocr_files:
         video_id = meta_file.replace(".json", "")
         ocr_path = os.path.join(OCR_DIR, meta_file)

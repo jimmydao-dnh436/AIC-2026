@@ -4,6 +4,17 @@ create_search_indexes.py — Tự động kiểm tra và tạo Atlas Search Inde
 Tạo 2 Search Indexes theo chuẩn MongoDB OCR / ASR Search Guide:
 1. 'ocr_search' trên trường 'ocr_text' (collection ocr_metadata / ocr)
 2. 'asr_search' trên trường 'text' (collection asr_metadata / asr)
+
+⚠️ LƯU Ý QUAN TRỌNG (2026-09-24): Atlas Search ($search, create_search_index,
+list_search_indexes) là tính năng CHỈ CÓ trên MongoDB Atlas (cần tiến trình
+"mongot" chạy kèm). Container `mongo:7.0` community trong docker-compose.yml
+của dự án này (local Docker) KHÔNG có mongot, nên script này sẽ luôn thất bại
+ở bước create_search_index()/list_search_indexes() khi chạy nhắm vào MongoDB
+local — đây là giới hạn của MongoDB, không phải lỗi của script. Khi dùng
+MongoDB local, app/infrastructure/mongodb/mongo_repository.py tự động dùng
+fallback tìm kiếm bằng regex (search_ocr/search_asr), không cần index này.
+Chỉ chạy script này khi MONGO_SEARCH_URI/MONGODB_URI thực sự trỏ vào một
+cụm MongoDB Atlas (cloud) có bật Atlas Search.
 """
 import os
 import sys

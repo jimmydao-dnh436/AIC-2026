@@ -6,14 +6,16 @@ import numpy as np
 
 from qdrant_client import QdrantClient
 from qdrant_client.models import (
-    Distance, VectorParams, PointStruct, Filter, FieldCondition, MatchValue, Range
+    Distance, VectorParams, PointStruct, Filter, FieldCondition, MatchValue, MatchAny, Range,
+    PayloadSchemaType,
 )
+from app.domain.ports.vector_store_port import VectorStorePort
 
 logger = logging.getLogger(__name__)
 COLLECTION_NAME = "aic2026_keyframes"
 
 
-class QdrantVectorStore:
+class QdrantVectorStore(VectorStorePort):
     """Quản lý kết nối và thực hiện các thao tác tìm kiếm vector tương đồng trên Qdrant."""
 
     def __init__(self, url: Optional[str] = None, api_key: Optional[str] = None):
@@ -44,16 +46,26 @@ class QdrantVectorStore:
             return {"jina", "beit3", "clip"}
 
     def get_payload_by_indices(self, indices: list[int]) -> list[dict[str, Any]]:
-        """Lấy danh sách payload metadata của các keyframe trực tiếp từ Qdrant theo danh sách idx."""
+        """Lấy danh sách payload metadata của các keyframe trực tiếp từ Qdrant theo danh sách idx.
+
+        LƯU Ý (2026-09-25): Trước đây hàm này đoán point_id bằng uuid5(f"frame_{idx}") rồi
+        gọi client.retrieve(ids=...). Cách này CHỈ đúng với các điểm được nạp bằng scheme ID
+        cũ. Các batch mới (L25, Batch 2) dùng scheme ID mới uuid5(f"{video_id}_{frame_id}")
+        nên sẽ không bao giờ được tìm thấy qua retrieve-by-guessed-id, khiến payload "biến mất"
+        một cách âm thầm trong HybridSearch/QA/TRAKE. Đã sửa: query trực tiếp theo field "idx"
+        trong payload bằng scroll()+Filter, không phụ thuộc vào scheme sinh point_id.
+        """
         if not self.client or not indices:
             return []
         try:
-            point_ids = [str(uuid.uuid5(uuid.NAMESPACE_DNS, f"frame_{idx}")) for idx in indices]
-            retrieved = self.client.retrieve(
+            retrieved, _ = self.client.scroll(
                 collection_name=COLLECTION_NAME,
-                ids=point_ids,
+                scroll_filter=Filter(
+                    must=[FieldCondition(key="idx", match=MatchAny(any=list(indices)))]
+                ),
                 with_payload=True,
-                with_vectors=False
+                with_vectors=False,
+                limit=len(indices),
             )
             mapping = {p.payload.get("idx"): p.payload for p in retrieved if p.payload}
             return [mapping[idx] for idx in indices if idx in mapping]
@@ -65,20 +77,12 @@ class QdrantVectorStore:
         """Thiết lập kết nối tới Qdrant client và đảm bảo collection đã được tạo."""
         try:
             timeout_val = 15.0 if ("localhost" in self.url or "127.0.0.1" in self.url) else 30.0
-            self.client = QdrantClient(url=self.url, api_key=self.api_key, timeout=timeout_val)
+            self.client = QdrantClient(url=self.url, api_key=self.api_key, timeout=timeout_val, check_compatibility=False)
             self.client.get_collections()
             self._ensure_collection()
             logger.info("Successfully connected to Qdrant at %s", self.url)
         except Exception as e:
-            if not self.url.startswith("https://") and os.path.exists("./qdrant_storage"):
-                try:
-                    self.client = QdrantClient(path="./qdrant_storage")
-                    self._ensure_collection()
-                    logger.info("Connected to local Qdrant storage at ./qdrant_storage")
-                    return
-                except Exception as local_err:
-                    logger.warning("Could not open local Qdrant storage (%s)", local_err)
-            logger.warning("Could not connect to Qdrant at %s (%s). Using fallback in-memory vector store.", self.url, e)
+            logger.warning("Could not connect to Qdrant at %s (%s).", self.url, e)
             self.client = None
 
     def _ensure_collection(self):
@@ -106,23 +110,139 @@ class QdrantVectorStore:
                     collections = []  # Tiếp tục xuống để tạo mới
                 else:
                     logger.info("Qdrant collection '%s' đã có named vectors, không cần migration.", COLLECTION_NAME)
-                    return
 
             if COLLECTION_NAME not in collections:
                 self.client.create_collection(
                     collection_name=COLLECTION_NAME,
                     vectors_config={
-                        "beit3": VectorParams(size=1024, distance=Distance.COSINE),
-                        "clip": VectorParams(size=1280, distance=Distance.COSINE),
                         "jina": VectorParams(size=1024, distance=Distance.COSINE),
                     },
                 )
                 logger.info(
-                    "Created Qdrant collection '%s' với Named Vectors: beit3(1024d), clip(1280d), jina(1024d)",
+                    "Created Qdrant collection '%s' với Named Vector: jina(1024d)",
                     COLLECTION_NAME,
                 )
+
+            # Đảm bảo có payload index trên 'idx' (INTEGER) và 'video_id' (KEYWORD).
+            #
+            # LƯU DO (2026-09-25): get_payload_by_indices()/get_vector_by_idx() vừa được sửa để
+            # lọc trực tiếp theo field 'idx' trong payload (scroll()+Filter) thay vì đoán point_id
+            # - và mọi hàm xoá/lấy dữ liệu theo video (video_matrix, temporal_neighbors, các script
+            # ingest xoá-trước-khi-nạp-lại) đều lọc theo 'video_id'. Không có payload index, Qdrant
+            # vẫn trả kết quả ĐÚNG nhưng phải quét toàn bộ collection cho mỗi lần lọc (chậm dần khi
+            # dữ liệu lớn lên qua nhiều batch). Tạo index 1 lần, idempotent - gọi lại nhiều lần
+            # (mỗi lần khởi động app) không gây lỗi, Qdrant tự bỏ qua nếu index đã tồn tại.
+            try:
+                self.client.create_payload_index(
+                    collection_name=COLLECTION_NAME,
+                    field_name="idx",
+                    field_schema=PayloadSchemaType.INTEGER,
+                )
+                self.client.create_payload_index(
+                    collection_name=COLLECTION_NAME,
+                    field_name="video_id",
+                    field_schema=PayloadSchemaType.KEYWORD,
+                )
+            except Exception as e:
+                logger.debug("Bỏ qua create_payload_index cho 'idx'/'video_id' (có thể đã tồn tại): %s", e)
+
+            # Payload index cho các trường traffic detection/segmentation (N-collection, Batch 2) -
+            # chỉ tồn tại trên các điểm đã được scripts/ingest_traffic_detections.py set_payload,
+            # nhưng tạo index trước (idempotent, Qdrant tự bỏ qua nếu đã có) để structured_filter_search()
+            # dùng Range filter nhanh ngay khi dữ liệu được nạp, không cần khởi động lại app.
+            try:
+                for field_name in (
+                    "det_car_count", "det_person_count", "det_motorcycle_count",
+                    "det_bus_count", "det_truck_count", "det_bicycle_count",
+                    "vehicle_count",
+                ):
+                    self.client.create_payload_index(
+                        collection_name=COLLECTION_NAME,
+                        field_name=field_name,
+                        field_schema=PayloadSchemaType.INTEGER,
+                    )
+                for field_name in ("seg_road", "seg_vehicle_ratio", "traffic_density_proxy"):
+                    self.client.create_payload_index(
+                        collection_name=COLLECTION_NAME,
+                        field_name=field_name,
+                        field_schema=PayloadSchemaType.FLOAT,
+                    )
+            except Exception as e:
+                logger.debug("Bỏ qua create_payload_index cho các trường traffic (có thể đã tồn tại): %s", e)
         except Exception as e:
             logger.error("Failed to ensure Qdrant collection: %s", e)
+
+    def set_payload_batch(self, updates: dict[str, dict[str, Any]]) -> int:
+        """Merge thêm các trường payload vào các điểm ĐÃ TỒN TẠI, không cần re-supply vector.
+
+        Dùng cho pipeline nạp dữ liệu traffic detection/segmentation (Batch 2, N-collection):
+        mỗi điểm Qdrant có giá trị khác nhau (det_car_count, seg_road, ...) nên phải gọi
+        client.set_payload() riêng cho từng point_id - client.set_payload() chỉ áp dụng ĐƯỢC
+        1 payload dict cho toàn bộ danh sách points truyền vào, không hỗ trợ giá trị khác nhau
+        theo từng điểm trong 1 lệnh duy nhất.
+
+        Trả về số điểm đã set_payload thành công (lỗi từng điểm được log và bỏ qua, không
+        làm hỏng các điểm còn lại trong batch).
+        """
+        if not self.client or not updates:
+            return 0
+        success = 0
+        for point_id, fields in updates.items():
+            if not fields:
+                continue
+            try:
+                self.client.set_payload(
+                    collection_name=COLLECTION_NAME,
+                    payload=fields,
+                    points=[point_id],
+                )
+                success += 1
+            except Exception as e:
+                logger.warning("set_payload_batch: lỗi set_payload cho point_id %s: %s", point_id, e)
+        return success
+
+    def structured_filter_search(
+        self,
+        range_filters: dict[str, tuple[Optional[float], Optional[float]]],
+        video_id: Optional[str] = None,
+        k: int = 100,
+    ) -> list[int]:
+        """Lọc theo điều kiện khoảng số trên payload (vd: det_car_count >= 3, seg_road >= 0.4),
+        trả về danh sách idx khớp - cùng "hợp đồng trả về" (list[int]) với
+        mongo_repo.fuzzy_search(), để HybridSearchService có thể fuse trực tiếp như 1 luồng
+        RRF thứ 4 mà không cần thêm abstraction nào khác."""
+        if not self.client or not range_filters:
+            return []
+        try:
+            conditions = []
+            for field, bounds in range_filters.items():
+                if not field or bounds is None:
+                    continue
+                lo, hi = bounds if isinstance(bounds, (tuple, list)) else (bounds, None)
+                if lo is None and hi is None:
+                    continue
+                range_kwargs = {}
+                if lo is not None:
+                    range_kwargs["gte"] = float(lo)
+                if hi is not None:
+                    range_kwargs["lte"] = float(hi)
+                conditions.append(FieldCondition(key=field, range=Range(**range_kwargs)))
+            if not conditions:
+                return []
+            if video_id and str(video_id).strip():
+                conditions.append(FieldCondition(key="video_id", match=MatchValue(value=str(video_id).strip())))
+
+            retrieved, _ = self.client.scroll(
+                collection_name=COLLECTION_NAME,
+                scroll_filter=Filter(must=conditions),
+                with_payload=["idx"],
+                with_vectors=False,
+                limit=k,
+            )
+            return [p.payload["idx"] for p in retrieved if p.payload and isinstance(p.payload.get("idx"), int)]
+        except Exception as e:
+            logger.warning("structured_filter_search failed: %s", e)
+            return []
 
     def upsert_point(self, idx: int, vector: list[float], payload: Optional[dict[str, Any]] = None) -> bool:
         """Nạp một vector keyframe và payload tương ứng vào collection Qdrant."""
@@ -253,14 +373,22 @@ class QdrantVectorStore:
             return scores[:k]
 
     def get_vector_by_idx(self, idx: int, model_name: str = "jina") -> Optional[list[float]]:
-        """Lấy vector embedding của một keyframe theo chỉ số idx."""
+        """Lấy vector embedding của một keyframe theo chỉ số idx.
+
+        LƯU Ý (2026-09-25): tương tự get_payload_by_indices, đã bỏ cách đoán point_id qua
+        uuid5(f"frame_{idx}") + retrieve(ids=...) (chỉ đúng với scheme ID cũ) và thay bằng
+        scroll()+Filter theo field "idx" trong payload, hoạt động đúng với mọi scheme ID.
+        """
         if self.client:
             try:
-                point_uuid = str(uuid.uuid5(uuid.NAMESPACE_DNS, f"frame_{idx}"))
-                res = self.client.retrieve(
+                res, _ = self.client.scroll(
                     collection_name=COLLECTION_NAME,
-                    ids=[point_uuid],
-                    with_vectors=True
+                    scroll_filter=Filter(
+                        must=[FieldCondition(key="idx", match=MatchValue(value=idx))]
+                    ),
+                    with_payload=False,
+                    with_vectors=True,
+                    limit=1,
                 )
                 if res and res[0].vector:
                     v = res[0].vector

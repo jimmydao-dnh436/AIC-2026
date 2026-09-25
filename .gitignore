@@ -29,7 +29,7 @@ ENV/
 
 # Database storage & Cache
 qdrant_storage/
-mongo_storage/
+mongodb_data/
 .pytest_cache/
 .coverage
 htmlcov/
@@ -56,3 +56,5 @@ weights/
 *.pt
 *.bin
 *.onnx
+
+scripts/

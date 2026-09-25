@@ -25,6 +25,7 @@ class MongoMetadataRepository:
         self.collection = None        # OCR / Keyframes collection
         self.ocr_collection = None    # Alias for OCR collection
         self.asr_collection = None    # ASR speech segments collection
+        self.traffic_collection = None  # Traffic detection/segmentation collection (N-collection, Batch 2)
         self._memory_store: dict[int, dict[str, Any]] = {}
         self._memory_asr_store: list[dict[str, Any]] = []
         self.connect()
@@ -81,6 +82,17 @@ class MongoMetadataRepository:
             except Exception as asr_idx_err:
                 logger.debug("Create index on ASR collection: %s", asr_idx_err)
 
+            # 3. Traffic detection/segmentation collection (N-collection, Batch 2) - xem
+            # scripts/ingest_traffic_detections.py. Unique theo (video_id, frame_id) vì mỗi frame
+            # chỉ có đúng 1 dòng detection/segmentation.
+            self.traffic_collection = self.db["traffic_detections"]
+            try:
+                self.traffic_collection.create_index(
+                    [("video_id", ASCENDING), ("frame_id", ASCENDING)], unique=True
+                )
+            except Exception as traffic_idx_err:
+                logger.debug("Create index on traffic_detections collection: %s", traffic_idx_err)
+
             logger.info(
                 "Successfully connected to MongoDB at %s (OCR: '%s', ASR: '%s')",
                 self.uri, self.collection.name, self.asr_collection.name
@@ -91,6 +103,7 @@ class MongoMetadataRepository:
             self.collection = None
             self.ocr_collection = None
             self.asr_collection = None
+            self.traffic_collection = None
             cache_file = os.path.join("data", "local_cache", "frames.json")
             if os.path.exists(cache_file):
                 try:
@@ -469,6 +482,57 @@ class MongoMetadataRepository:
             return [(int(d["frame_id"]), str(d.get("path", ""))) for d in cursor if "frame_id" in d]
         except Exception as e:
             logger.error("keyframes_in_range failed: %s", e)
+            return []
+
+    # ---------------------------------------------------------------------------
+    # 3b. TRAFFIC DETECTION/SEGMENTATION (N-collection, Batch 2) - đọc read-only,
+    #     dữ liệu được ghi bởi scripts/ingest_traffic_detections.py.
+    # ---------------------------------------------------------------------------
+    def get_traffic_detail(self, video_id: str, frame_id: int) -> Optional[dict[str, Any]]:
+        """Lấy đầy đủ 1 dòng detection/segmentation (kể cả mảng 'detections' bbox) của 1 frame -
+        dùng cho modal xem chi tiết bounding box trên frontend."""
+        if self.traffic_collection is None:
+            return None
+        try:
+            return self.traffic_collection.find_one(
+                {"video_id": str(video_id), "frame_id": int(frame_id)}, {"_id": 0}
+            )
+        except Exception as e:
+            logger.error("get_traffic_detail failed for %s/%s: %s", video_id, frame_id, e)
+            return None
+
+    def get_traffic_stats(self, video_id: str) -> list[dict[str, Any]]:
+        """Lấy chuỗi thời gian (time series) các chỉ số traffic của 1 video, sắp theo frame_id
+        tăng dần - dùng cho biểu đồ mật độ phương tiện theo thời gian trên frontend. Chỉ trả về
+        phần tóm tắt nhẹ (không kèm 'detections' đầy đủ) để payload gọn cho cả video dài."""
+        if self.traffic_collection is None or not video_id:
+            return []
+        try:
+            cursor = self.traffic_collection.find(
+                {"video_id": str(video_id)},
+                {
+                    "_id": 0, "video_id": 1, "frame_id": 1, "timestamp_s": 1,
+                    "vehicle_count": 1, "seg_vehicle_ratio": 1, "seg_road": 1,
+                    "traffic_density_proxy": 1,
+                    "det_car_count": 1, "det_person_count": 1, "det_motorcycle_count": 1,
+                    "det_bus_count": 1, "det_truck_count": 1, "det_bicycle_count": 1,
+                },
+            ).sort("frame_id", ASCENDING)
+            return list(cursor)
+        except Exception as e:
+            logger.error("get_traffic_stats failed for %s: %s", video_id, e)
+            return []
+
+    def list_traffic_video_ids(self) -> list[str]:
+        """Danh sách các video_id riêng biệt hiện có dữ liệu traffic detection/segmentation
+        (chính là tập 298 video N-collection sau khi nạp đầy đủ) - dùng cho bộ chọn video ở tab
+        Traffic Analytics trên frontend."""
+        if self.traffic_collection is None:
+            return []
+        try:
+            return sorted([str(v) for v in self.traffic_collection.distinct("video_id") if v])
+        except Exception as e:
+            logger.error("list_traffic_video_ids failed: %s", e)
             return []
 
     # ---------------------------------------------------------------------------

@@ -55,7 +55,17 @@ function makeImageUrl(item) {
     }
   }
   if (item.path) {
-    return `http://localhost:8080/${String(item.path).replace(/^\/+/, '')}`
+    // (2026-09-26) Trước đây trỏ cố định "http://localhost:8080" nhưng server đó
+    // chưa từng tồn tại (không có backend nào lắng nghe port này) nên N-collection
+    // (video_url rỗng, camera giao thông nội bộ) luôn ra ô trắng. Giờ trỏ qua
+    // Cloudflare R2 (đã bỏ MinIO tự host vì Docker Hub/quay.io chặn pull image
+    // "minio/minio" kể cả sau khi docker login - xem lịch sử quyết định 2026-09-26).
+    // R2 là dịch vụ cloud công khai nên KHÔNG cần máy "host" cố định hay Tailscale/LAN
+    // IP gì cả - VITE_MEDIA_BASE_URL chỉ cần là "Public Development URL" của bucket R2
+    // (dạng https://pub-xxxx.r2.dev), giống nhau cho mọi máy trong team.
+    // Xem scripts/sync_keyframes_to_r2.py để biết cách nạp dữ liệu lên R2.
+    const mediaBase = import.meta.env.VITE_MEDIA_BASE_URL || 'https://pub-xxxx.r2.dev'
+    return `${mediaBase.replace(/\/+$/, '')}/${String(item.path).replace(/^\/+/, '')}`
   }
   return null
 }

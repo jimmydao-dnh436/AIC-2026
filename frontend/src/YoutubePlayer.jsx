@@ -673,11 +673,11 @@ export default function YoutubePlayer({
                         e.stopPropagation()
                         navigator.clipboard.writeText(currentTrakeCode)
                         if (onCopy) onCopy(currentTrakeCode)
-                        else message.success(`✅ Đã copy & dán vào Notepad: ${currentTrakeCode}`)
+                        else message.success(`✅ Đã copy mã nộp: ${currentTrakeCode}`)
                       }}
-                      title="Copy mã nộp đã gán thủ công và thêm vào Notepad"
+                      title="Copy mã nộp đã gán thủ công"
                     >
-                      📋 Copy & Dán Vào Notepad
+                      📋 Copy Mã Nộp
                     </button>
                   )}
                 </div>
@@ -837,9 +837,9 @@ export default function YoutubePlayer({
                       boxShadow: '0 2px 4px rgba(82,196,26,0.3)',
                     }}
                     onClick={handleQuickCopy}
-                    title="Copy mã nộp tại frame đang xem này và thêm vào Notepad"
+                    title="Copy mã nộp tại frame đang xem này"
                   >
-                    📋 Copy & Dán Vào Notepad
+                    📋 Copy Mã Nộp
                   </button>
                 </div>
                 <code style={{

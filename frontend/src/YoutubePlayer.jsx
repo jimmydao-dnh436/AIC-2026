@@ -607,33 +607,67 @@ export default function YoutubePlayer({
             }}>
               {/* Ô 1: Mã nộp gốc tìm được */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: '5px', minWidth: 0 }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px' }}>
                   <span style={{ fontSize: '12px', fontWeight: 'bold', color: '#0958d9', display: 'flex', alignItems: 'center', gap: '4px' }}>
                     🤖 Mã Nộp Gốc (AI tìm được):
                   </span>
                   {originalCode && (
-                    <button
-                      type="button"
-                      style={{
-                        background: '#f0f5ff',
-                        border: '1px solid #adc6ff',
-                        color: '#1677ff',
-                        borderRadius: '4px',
-                        padding: '2px 8px',
-                        fontSize: '11px',
-                        cursor: 'pointer',
-                        fontWeight: '600',
-                      }}
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        navigator.clipboard.writeText(originalCode)
-                        if (onCopy) onCopy(originalCode)
-                        else message.success(`📋 Đã copy Mã Nộp Gốc: ${originalCode}`)
-                      }}
-                      title="Copy mã nộp gốc do AI tìm được"
-                    >
-                      Copy Mã Gốc
-                    </button>
+                    <div style={{ display: 'flex', gap: '4px' }}>
+                      <button
+                        type="button"
+                        style={{
+                          background: '#1677ff',
+                          color: '#ffffff',
+                          border: 'none',
+                          borderRadius: '4px',
+                          padding: '2px 8px',
+                          fontSize: '11px',
+                          cursor: 'pointer',
+                          fontWeight: 'bold',
+                          boxShadow: '0 2px 4px rgba(22,119,255,0.25)',
+                        }}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          if (onOpenSubmit) {
+                            onOpenSubmit({
+                              type: 'trake',
+                              video_id: video_id || ytVideoId,
+                              trakeEvents: trakeEvents || [],
+                              submission_code: originalCode,
+                              frames: (trakeEvents || []).map(e => e.frame_id),
+                              fps: effectiveFps,
+                              frame_stamp: currentTime,
+                              frame_id: currentFrame,
+                            })
+                          }
+                        }}
+                        title="Mở Form Nộp bài DRES với mã nộp gốc của AI"
+                      >
+                        🚀 Nộp Gốc
+                      </button>
+                      <button
+                        type="button"
+                        style={{
+                          background: '#f0f5ff',
+                          border: '1px solid #adc6ff',
+                          color: '#1677ff',
+                          borderRadius: '4px',
+                          padding: '2px 8px',
+                          fontSize: '11px',
+                          cursor: 'pointer',
+                          fontWeight: '600',
+                        }}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          navigator.clipboard.writeText(originalCode)
+                          if (onCopy) onCopy(originalCode)
+                          else message.success(`📋 Đã copy Mã Nộp Gốc: ${originalCode}`)
+                        }}
+                        title="Copy mã nộp gốc do AI tìm được"
+                      >
+                        Copy Mã Gốc
+                      </button>
+                    </div>
                   )}
                 </div>
                 <code style={{
@@ -655,7 +689,7 @@ export default function YoutubePlayer({
 
               {/* Ô 2: Mã nộp sau khi tự gán thủ công */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: '5px', minWidth: 0 }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px' }}>
                   <span style={{ fontSize: '12px', fontWeight: 'bold', color: '#237804', display: 'flex', alignItems: 'center', gap: '4px' }}>
                     ✏️ Mã Nộp Sau Khi Gán Thủ Công:
                     {assignedEvents.size > 0 && (
@@ -664,31 +698,65 @@ export default function YoutubePlayer({
                       </Tag>
                     )}
                   </span>
-                  {currentTrakeCode && (
+                  <div style={{ display: 'flex', gap: '4px' }}>
                     <button
                       type="button"
                       style={{
-                        background: '#52c41a',
+                        background: '#1677ff',
                         color: '#ffffff',
                         border: 'none',
                         borderRadius: '4px',
-                        padding: '3px 10px',
+                        padding: '3px 8px',
                         fontSize: '11px',
                         fontWeight: 'bold',
                         cursor: 'pointer',
-                        boxShadow: '0 2px 4px rgba(82,196,26,0.3)',
+                        boxShadow: '0 2px 4px rgba(22,119,255,0.25)',
                       }}
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        navigator.clipboard.writeText(currentTrakeCode)
-                        if (onCopy) onCopy(currentTrakeCode)
-                        else message.success(`✅ Đã copy mã nộp: ${currentTrakeCode}`)
+                      onClick={() => {
+                        if (onOpenSubmit) {
+                          onOpenSubmit({
+                            type: 'trake',
+                            video_id: video_id || ytVideoId,
+                            trakeEvents: localEvents,
+                            submission_code: currentTrakeCode,
+                            frames: localEvents.map(e => e.frame_id),
+                            fps: effectiveFps,
+                            frame_stamp: currentTime,
+                            frame_id: currentFrame,
+                          })
+                        }
                       }}
-                      title="Copy mã nộp đã gán thủ công"
+                      title="Mở Form Nộp bài (DRES / Notepad) với các mốc sự kiện TRAKE hiện tại"
                     >
-                      📋 Copy Mã Nộp
+                      🚀 Nộp Bài
                     </button>
-                  )}
+                    {currentTrakeCode && (
+                      <button
+                        type="button"
+                        style={{
+                          background: '#52c41a',
+                          color: '#ffffff',
+                          border: 'none',
+                          borderRadius: '4px',
+                          padding: '3px 8px',
+                          fontSize: '11px',
+                          fontWeight: 'bold',
+                          cursor: 'pointer',
+                          boxShadow: '0 2px 4px rgba(82,196,26,0.3)',
+                        }}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          navigator.clipboard.writeText(currentTrakeCode)
+                          if (onAppendToNotepad) onAppendToNotepad(currentTrakeCode)
+                          if (onCopy) onCopy(currentTrakeCode)
+                          else message.success(`✅ Đã copy & thêm vào Notepad mã TRAKE: ${currentTrakeCode}`)
+                        }}
+                        title="Copy mã nộp và thêm vào Notepad"
+                      >
+                        📋 Copy & Thêm
+                      </button>
+                    )}
+                  </div>
                 </div>
                 <code style={{
                   fontSize: '12px',

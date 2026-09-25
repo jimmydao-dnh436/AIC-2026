@@ -171,15 +171,15 @@ class TRAKEAlignmentService:
     Portfolio: NMS(min_gap≥15) + Cartesian + monotone filter (spec §3).
     """
 
-    # Hằng số tuning — tối ưu độ trễ & giới hạn 25 video ứng viên
-    _PER_EVENT_TOPK_VIDEOS = 30   # group-by limit per event (spec §2.3)
-    _VIDEO_MATRIX_K        = 40   # fallback vector_search k
-    _DP_TOP_VIDEOS         = 25   # tối đa 25 video đưa vào Viterbi DP để phản hồi siêu tốc
+    # Hằng số tuning — tối ưu độ trễ & mở rộng độ phủ ứng viên chuẩn SOTA
+    _PER_EVENT_TOPK_VIDEOS = 40   # group-by limit per event (spec §2.3)
+    _VIDEO_MATRIX_K        = 50   # fallback vector_search k
+    _DP_TOP_VIDEOS         = 40   # tối đa 40 video đưa vào Viterbi DP để mở rộng độ phủ ứng viên
     _REFINE_WINDOW         = 12   # R — cửa sổ ±R keyframe cho Tầng 3 (spec §2.4)
     _REFINE_TOP_K          = 5    # top-K ứng viên mỗi event sau Tầng 3
     _NMS_MIN_GAP           = 15   # spec §6 bẫy 3: cách ≥15 frame giữa ứng viên cùng event
     _CONFIDENCE_THRESHOLD  = 1.5  # spec §3: phân bổ video-2 khi score_1/score_2 < ngưỡng
-    _OVERALL_BOOST         = 1.5  # trọng số boost overall_description trong Stage 1
+    _OVERALL_BOOST         = 1.2  # trọng số chuẩn hóa overall_description trong Stage 1 RRF
     _MAX_ADJACENT_GAP_SEC  = 240.0 # Ràng buộc tối đa 4 phút giữa 2 sự kiện kề nhau
     _MAX_TOTAL_SPAN_SEC    = 360.0 # Ràng buộc tối đa 6 phút cho toàn bộ chuỗi sự kiện
 
@@ -189,7 +189,7 @@ class TRAKEAlignmentService:
         self.active_model = (os.getenv("ACTIVE_MODEL", "jina") or "jina").strip().lower()
         self.encoder      = get_encoder(self.active_model)
 
-    # ── Tầng 1: Gom video ứng viên ────────────────────────────────────────────
+    # ── Tầng 1: Gom video ứng viên (Video-level Weighted RRF + Candidate Quota) ─
     def _stage1_candidate_videos(
         self,
         ev_matrix:          np.ndarray,
@@ -199,22 +199,32 @@ class TRAKEAlignmentService:
         ocr_query:          Optional[str] = None,
         asr_query:          Optional[str] = None,
         exclude_video_ids:  Optional[list[str]] = None,
-    ) -> list[str]:
+    ) -> tuple[list[str], dict[str, float], dict[str, float]]:
         """
-        Gom video ứng viên bằng query_points_groups kết hợp OCR và ASR boost (nhanh, chuẩn spec §2.3).
-        Hỗ trợ loại trừ danh sách exclude_video_ids đã bị người dùng ẩn.
-        Fallback về vector_search + MongoDB nếu Qdrant version không hỗ trợ groups.
+        Gom video ứng viên bằng Video-level Weighted RRF kết hợp Hạn ngạch Đặc cách Quota (chuẩn SOTA).
+        Tránh hiện tượng overall_vec đè bẹp các event con và bảo đảm OCR/ASR luôn được ưu tiên xứng đáng.
         """
-        candidate_scores: dict[str, float] = {}
         N = ev_matrix.shape[0]
         excluded_set = set(str(v).strip() for v in (exclude_video_ids or []) if str(v).strip())
+        actual_top_k = max(self._DP_TOP_VIDEOS, top_videos, 40)
+        per_event_k = max(self._PER_EVENT_TOPK_VIDEOS, actual_top_k)
 
-        per_event_k = max(self._PER_EVENT_TOPK_VIDEOS, top_videos)
+        k_0   = 30.0   # Hằng số chuẩn hóa RRF
+        w_e   = 1.0    # Trọng số mỗi event con
+        w_ov  = 1.2    # Trọng số overall context
+        w_ocr = 2.0    # Trọng số OCR text match
+        w_asr = 1.8    # Trọng số ASR speech match
+
+        rrf_scores: dict[str, float] = {}
+        event_quota_vids: list[str] = []
+        ocr_quota_vids: list[str] = []
+        asr_quota_vids: list[str] = []
+
+        # 1. Quét từng sự kiện con (E_1 ... E_N) qua query_points_groups
         for ev_idx in range(N):
-            ev_vec   = ev_matrix[ev_idx].tolist()
-            group_ok = False
+            ev_vec = ev_matrix[ev_idx].tolist()
+            vids_in_ev: list[str] = []
 
-            # Thử dùng query_points_groups — đúng spec, nhanh nhất
             if self.qdrant_store.client is not None:
                 try:
                     groups_result = self.qdrant_store.client.query_points_groups(
@@ -225,37 +235,37 @@ class TRAKEAlignmentService:
                         group_size=1,
                         limit=per_event_k,
                     )
-                    for grp in groups_result.groups:
-                        v_id = str(grp.id)
-                        if v_id in excluded_set:
-                            continue
-                        hit_score = grp.hits[0].score if (grp.hits and hasattr(grp.hits[0], "score")) else 1.0
-                        candidate_scores[v_id] = candidate_scores.get(v_id, 0.0) + float(hit_score)
-                    group_ok = True
+                    vids_in_ev = [
+                        str(grp.id) for grp in groups_result.groups
+                        if str(grp.id) not in excluded_set
+                    ]
                 except Exception as e:
                     logger.debug("query_points_groups unavailable (%s), fallback to vector_search", e)
 
             # Fallback: vector_search + Qdrant/MongoDB payload retrieval
-            if not group_ok:
-                res      = self.qdrant_store.vector_search(
+            if not vids_in_ev:
+                res = self.qdrant_store.vector_search(
                     query_vector=ev_vec, k=self._VIDEO_MATRIX_K, model_name=target_vector_name
                 )
-                score_map = {idx: sc for idx, sc in res}
                 idx_list = [idx for idx, _ in res]
                 docs = self.qdrant_store.get_payload_by_indices(idx_list)
                 if not docs:
                     docs = self.mongo_repo.get_by_indices(idx_list)
+                seen_ev = set()
                 for d in docs:
-                    v_id = d.get("video_id") or d.get("L")
-                    if v_id and str(v_id) not in excluded_set:
-                        idx = d.get("idx")
-                        sc = score_map.get(idx, 1.0)
-                        candidate_scores[v_id] = candidate_scores.get(v_id, 0.0) + float(sc)
+                    v_id = str(d.get("video_id") or d.get("L") or "")
+                    if v_id and v_id not in excluded_set and v_id not in seen_ev:
+                        seen_ev.add(v_id)
+                        vids_in_ev.append(v_id)
 
-        # Boost theo Global Context Anchor (overall_description / full context)
+            for r, v_id in enumerate(vids_in_ev):
+                rrf_scores[v_id] = rrf_scores.get(v_id, 0.0) + (w_e / (k_0 + r))
+                if r < 2 and v_id not in event_quota_vids:
+                    event_quota_vids.append(v_id)
+
+        # 2. Ngữ cảnh toàn cục (Overall Context Anchor)
         if overall_vec is not None:
-            boost = max(self._OVERALL_BOOST, N * 1.5)
-            group_ov_ok = False
+            vids_ov: list[str] = []
             if self.qdrant_store.client is not None:
                 try:
                     groups_result = self.qdrant_store.client.query_points_groups(
@@ -266,72 +276,106 @@ class TRAKEAlignmentService:
                         group_size=1,
                         limit=per_event_k * 2,
                     )
-                    for grp in groups_result.groups:
-                        v_id = str(grp.id)
-                        if v_id in excluded_set:
-                            continue
-                        hit_score = grp.hits[0].score if (grp.hits and hasattr(grp.hits[0], "score")) else 1.0
-                        candidate_scores[v_id] = candidate_scores.get(v_id, 0.0) + float(hit_score) * boost
-                    group_ov_ok = True
+                    vids_ov = [
+                        str(grp.id) for grp in groups_result.groups
+                        if str(grp.id) not in excluded_set
+                    ]
                 except Exception as e:
                     logger.debug("query_points_groups for overall_vec unavailable (%s)", e)
 
-            if not group_ov_ok:
-                res_ov  = self.qdrant_store.vector_search(
-                    query_vector=overall_vec.tolist(), k=self._VIDEO_MATRIX_K, model_name=target_vector_name
+            if not vids_ov:
+                res_ov = self.qdrant_store.vector_search(
+                    query_vector=overall_vec.tolist(), k=self._VIDEO_MATRIX_K * 2, model_name=target_vector_name
                 )
-                score_map_ov = {idx: sc for idx, sc in res_ov}
-                docs_ov = self.qdrant_store.get_payload_by_indices([idx for idx, _ in res_ov])
+                idx_list_ov = [idx for idx, _ in res_ov]
+                docs_ov = self.qdrant_store.get_payload_by_indices(idx_list_ov)
                 if not docs_ov:
-                    docs_ov = self.mongo_repo.get_by_indices([idx for idx, _ in res_ov])
+                    docs_ov = self.mongo_repo.get_by_indices(idx_list_ov)
+                seen_ov = set()
                 for d in docs_ov:
-                    v_id = d.get("video_id") or d.get("L")
-                    if v_id and str(v_id) not in excluded_set:
-                        idx = d.get("idx")
-                        sc = score_map_ov.get(idx, 1.0)
-                        candidate_scores[v_id] = candidate_scores.get(v_id, 0.0) + float(sc) * boost
+                    v_id = str(d.get("video_id") or d.get("L") or "")
+                    if v_id and v_id not in excluded_set and v_id not in seen_ov:
+                        seen_ov.add(v_id)
+                        vids_ov.append(v_id)
 
-        # Boost theo OCR text (nếu người dùng có nhập)
+            for r, v_id in enumerate(vids_ov):
+                rrf_scores[v_id] = rrf_scores.get(v_id, 0.0) + (w_ov / (k_0 + r))
+
+        # 3. Boost theo OCR text (nếu người dùng có nhập)
         ocr_video_bonus: dict[str, float] = {}
         if ocr_query and ocr_query.strip():
-            ocr_docs = self.mongo_repo.search_ocr(query=ocr_query.strip(), limit=100)
-            seen_ocr_vids = set()
+            clean_ocr = ocr_query.strip()
+            ocr_docs = self.mongo_repo.search_ocr(query=clean_ocr, limit=100)
+            vid_ocr_stats: dict[str, dict[str, Any]] = {}
             for d in ocr_docs:
-                v_id = d.get("video_id") or d.get("L")
-                if not v_id or str(v_id) in excluded_set or str(v_id) in seen_ocr_vids:
+                v_id = str(d.get("video_id") or d.get("L") or "")
+                if not v_id or v_id in excluded_set:
                     continue
-                seen_ocr_vids.add(str(v_id))
-                # Điểm thưởng OCR có kiểm soát:
-                # - Nếu video đã có độ tương đồng thị giác với query: thưởng 0.35 điểm để ưu tiên
-                # - Nếu video chưa có trong candidate_scores (0 hit thị giác): chỉ cấp sàn 0.15 để không lấn át video nấu ăn chuẩn
-                if v_id in candidate_scores:
-                    bonus = 0.35
-                    candidate_scores[v_id] += bonus
-                else:
-                    bonus = 0.15
-                    candidate_scores[v_id] = bonus
-                ocr_video_bonus[v_id] = bonus
+                sc = float(d.get("score", 1.0))
+                txt = f"{d.get('ocr_text', '')} {d.get('text', '')}".lower()
+                is_exact = any(tok in txt for tok in clean_ocr.lower().split() if len(tok) >= 2)
+                if v_id not in vid_ocr_stats:
+                    vid_ocr_stats[v_id] = {"count": 0, "max_score": 0.0, "exact_hits": 0}
+                vid_ocr_stats[v_id]["count"] += 1
+                vid_ocr_stats[v_id]["max_score"] = max(vid_ocr_stats[v_id]["max_score"], sc)
+                if is_exact:
+                    vid_ocr_stats[v_id]["exact_hits"] += 1
 
-        # Boost theo ASR text (nếu người dùng có nhập)
+            sorted_ocr_vids = sorted(
+                vid_ocr_stats.keys(),
+                key=lambda v: (
+                    vid_ocr_stats[v]["exact_hits"] > 0,
+                    vid_ocr_stats[v]["count"],
+                    vid_ocr_stats[v]["max_score"]
+                ),
+                reverse=True
+            )
+            for r, v_id in enumerate(sorted_ocr_vids):
+                rrf_scores[v_id] = rrf_scores.get(v_id, 0.0) + (w_ocr / (k_0 + r))
+                ocr_video_bonus[v_id] = round(1.0 / (1.0 + r * 0.1), 4)
+                if r < 10 and v_id not in ocr_quota_vids:
+                    ocr_quota_vids.append(v_id)
+
+        # 4. Boost theo ASR text (nếu người dùng có nhập)
         asr_video_bonus: dict[str, float] = {}
         if asr_query and asr_query.strip():
-            asr_docs = self.mongo_repo.search_asr(query=asr_query.strip(), limit=100)
-            seen_asr_vids = set()
+            clean_asr = asr_query.strip()
+            asr_docs = self.mongo_repo.search_asr(query=clean_asr, limit=100)
+            vid_asr_stats: dict[str, dict[str, Any]] = {}
             for d in asr_docs:
-                v_id = d.get("video_id") or d.get("L")
-                if not v_id or str(v_id) in excluded_set or str(v_id) in seen_asr_vids:
+                v_id = str(d.get("video_id") or d.get("L") or "")
+                if not v_id or v_id in excluded_set:
                     continue
-                seen_asr_vids.add(str(v_id))
-                if v_id in candidate_scores:
-                    bonus = 0.35
-                    candidate_scores[v_id] += bonus
-                else:
-                    bonus = 0.15
-                    candidate_scores[v_id] = bonus
-                asr_video_bonus[v_id] = bonus
+                sc = float(d.get("score", 1.0))
+                txt = str(d.get("text", "")).lower()
+                is_exact = any(tok in txt for tok in clean_asr.lower().split() if len(tok) >= 2)
+                if v_id not in vid_asr_stats:
+                    vid_asr_stats[v_id] = {"count": 0, "max_score": 0.0, "exact_hits": 0}
+                vid_asr_stats[v_id]["count"] += 1
+                vid_asr_stats[v_id]["max_score"] = max(vid_asr_stats[v_id]["max_score"], sc)
+                if is_exact:
+                    vid_asr_stats[v_id]["exact_hits"] += 1
 
-        ranked = [v for v, _ in sorted(candidate_scores.items(), key=lambda x: -x[1]) if v not in excluded_set]
-        return ranked[:top_videos], ocr_video_bonus, asr_video_bonus
+            sorted_asr_vids = sorted(
+                vid_asr_stats.keys(),
+                key=lambda v: (
+                    vid_asr_stats[v]["exact_hits"] > 0,
+                    vid_asr_stats[v]["count"],
+                    vid_asr_stats[v]["max_score"]
+                ),
+                reverse=True
+            )
+            for r, v_id in enumerate(sorted_asr_vids):
+                rrf_scores[v_id] = rrf_scores.get(v_id, 0.0) + (w_asr / (k_0 + r))
+                asr_video_bonus[v_id] = round(1.0 / (1.0 + r * 0.1), 4)
+                if r < 10 and v_id not in asr_quota_vids:
+                    asr_quota_vids.append(v_id)
+
+        # 5. Hợp nhất: Ưu tiên Quota đặc cách (OCR/ASR + Event tops) và xếp hạng RRF
+        priority_vids = ocr_quota_vids + asr_quota_vids + event_quota_vids
+        sorted_by_rrf = [v for v, _ in sorted(rrf_scores.items(), key=lambda x: -x[1]) if v not in excluded_set]
+        final_candidates = list(dict.fromkeys(priority_vids + sorted_by_rrf))
+        return final_candidates[:actual_top_k], ocr_video_bonus, asr_video_bonus
 
     # ── Tầng 2: Viterbi DP trên từng video ứng viên ───────────────────────────
     def _stage2_viterbi(
@@ -352,8 +396,16 @@ class TRAKEAlignmentService:
         video_matrices_cache: dict       = {}
         N = ev_matrix.shape[0]
 
-        for vid in candidate_video_ids:
-            frame_ids, orders, payloads, V = self.qdrant_store.video_matrix(vid, using=target_vector_name)
+        from concurrent.futures import ThreadPoolExecutor
+
+        def _fetch_vm(v: str):
+            return v, self.qdrant_store.video_matrix(v, using=target_vector_name)
+
+        max_workers = min(8, max(2, len(candidate_video_ids)))
+        with ThreadPoolExecutor(max_workers=max_workers) as executor:
+            fetched_matrices = list(executor.map(_fetch_vm, candidate_video_ids))
+
+        for vid, (frame_ids, orders, payloads, V) in fetched_matrices:
             if len(frame_ids) < N or V.shape[0] < N:
                 continue
 
@@ -368,27 +420,29 @@ class TRAKEAlignmentService:
 
             if dp_score > -1e8 and len(dp_path) == N:
                 span_sec = max(0.0, stamps[dp_path[-1]] - stamps[dp_path[0]]) if len(stamps) > dp_path[-1] else 0.0
-                has_ocr = (ocr_video_bonus or {}).get(vid, 0.0) > 0
-                has_asr = (asr_video_bonus or {}).get(vid, 0.0) > 0
+                ocr_b_val = float((ocr_video_bonus or {}).get(vid, 0.0))
+                asr_b_val = float((asr_video_bonus or {}).get(vid, 0.0))
+                has_ocr = ocr_b_val > 0.0
+                has_asr = asr_b_val > 0.0
 
-                # Hệ số nhân thưởng tỷ lệ theo dp_score (ưu tiên bám sát ngữ cảnh câu query)
+                # Hệ số nhân thưởng tỷ lệ theo dp_score và độ chuẩn xác của OCR/ASR
                 mult = 1.0
                 if has_ocr:
-                    mult += 0.12  # Thưởng 12% nếu khớp OCR
+                    mult += 0.15 * ocr_b_val  # Thưởng tới 15% theo chất lượng OCR
                 if has_asr:
-                    mult += 0.12  # Thưởng 12% nếu khớp ASR
+                    mult += 0.15 * asr_b_val  # Thưởng tới 15% theo chất lượng ASR
 
-                ocr_add = 0.08 if has_ocr else 0.0
-                asr_add = 0.08 if has_asr else 0.0
+                ocr_add = 0.10 * ocr_b_val if has_ocr else 0.0
+                asr_add = 0.10 * asr_b_val if has_asr else 0.0
 
-                if dp_score > 0.4:
+                if dp_score > 0.3:
                     final_score = (dp_score * mult) + ocr_add + asr_add
                 else:
-                    # Video có dp_score thị giác quá thấp (không khớp chuỗi hành động): không được boost vượt mặt
+                    # Video có dp_score thị giác quá thấp: không được boost vượt mặt các video đúng chuỗi
                     final_score = dp_score + (ocr_add + asr_add) * 0.5
 
-                calculated_ocr_bonus = (ocr_add + (dp_score * 0.12 if has_ocr else 0.0)) if dp_score > 0.4 else (ocr_add * 0.5)
-                calculated_asr_bonus = (asr_add + (dp_score * 0.12 if has_asr else 0.0)) if dp_score > 0.4 else (asr_add * 0.5)
+                calculated_ocr_bonus = (ocr_add + (dp_score * 0.15 * ocr_b_val if has_ocr else 0.0)) if dp_score > 0.3 else (ocr_add * 0.5)
+                calculated_asr_bonus = (asr_add + (dp_score * 0.15 * asr_b_val if has_asr else 0.0)) if dp_score > 0.3 else (asr_add * 0.5)
 
                 ranked_videos.append({
                     "video_id":     vid,

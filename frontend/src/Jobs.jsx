@@ -1,14 +1,13 @@
-// Jobs.jsx — AIC-2026 Multimodal Retrieval & Reasoning Dashboard
-// Hoan toan tach biet 3 Tab (KIS, Q&A, TRAKE), Chuan hoa Format Copy & Khong dung icon
-import React, { useState, useEffect, useCallback } from 'react'
+import React, { useState, useEffect, useCallback, useRef } from 'react'
 import { message, Pagination, Select, Spin, Tag } from 'antd'
 import styles from './Jobs.module.css'
 import Infor from './Infor'
 import YoutubePlayer from './YoutubePlayer'
+import AnsModal from './AnsModal'
 import AnsboxKIS from './AnsboxKIS'
 import AnsboxQA from './AnsboxQA'
 import AnsboxTRAKE from './AnsboxTRAKE'
-import { searchFrames, listVideos, checkHealth, answerQA, alignTRAKE, getTrakeSpanKeyframes } from './api'
+import { searchFrames, listVideos, checkHealth, answerQA, alignTRAKE, getTrakeSpanKeyframes, dresLogin, dresGetEvaluations, getDresBaseUrl, setDresBaseUrl } from './api'
 
 const { Option } = Select
 
@@ -119,6 +118,7 @@ export default function Jobs() {
   const [selectedTrakeIdx,     setSelectedTrakeIdx]     = useState(0)
   const [trakeSpanCache,       setTrakeSpanCache]       = useState({})
   const [trakeCandidateFilter, setTrakeCandidateFilter] = useState('')
+  const [trakeCardHover,       setTrakeCardHover]       = useState({}) // { [video_id]: eventIndex }
 
   // ── Global App State ───────────────────────────────────────────────────────
   const [videoIds,      setVideoIds]      = useState([])
@@ -260,12 +260,70 @@ export default function Jobs() {
   }, [trakeSpanCache])
 
 
-  // ── CSV Notepad Panel ──────────────────────────────────────────────────────
-  const [notepadOpen,  setNotepadOpen]  = useState(true)
-  const [notepadLines, setNotepadLines] = useState([])
-  const [notepadFile,  setNotepadFile]  = useState('query-1-kis')
+  // ── Right Side Panel (DRES Nộp Online & CSV Notepad) ────────────────────────
+  const [dresOpen,        setDresOpen]        = useState(true)
+  const [sidePanelTab,    setSidePanelTab]    = useState('dres') // 'dres' | 'notepad'
+  const [notepadUnitMode, setNotepadUnitMode] = useState(() => {
+    try { return localStorage.getItem('aic2026_notepad_unit_mode') || 'frame' } catch { return 'frame' }
+  })
+  const [notepadLines,    setNotepadLines]    = useState(() => {
+    try {
+      const saved = localStorage.getItem('aic2026_notepad_lines')
+      return saved ? JSON.parse(saved) : []
+    } catch { return [] }
+  })
+  const [notepadFile,     setNotepadFile]     = useState('query-1')
 
+  // Drag & drop reorder refs
+  const dragIdx     = useRef(null)
+  const dragOverIdx = useRef(null)
+  const [dragOverState, setDragOverState] = useState(null)
+
+  const [dresSession,  setDresSession]  = useState(() => {
+    try {
+      const saved = localStorage.getItem('aic2026_dres_session')
+      return saved ? JSON.parse(saved) : null
+    } catch { return null }
+  })
+  const [dresLogging,  setDresLogging]  = useState(false)
+  const [dresEvals,    setDresEvals]    = useState([])
+  const [dresHistory,  setDresHistory]  = useState(() => {
+    try {
+      const saved = localStorage.getItem('aic2026_dres_history')
+      return saved ? JSON.parse(saved) : []
+    } catch { return [] }
+  })
+
+  // Lưu session vào localStorage khi thay đổi
+  useEffect(() => {
+    if (dresSession) {
+      localStorage.setItem('aic2026_dres_session', JSON.stringify(dresSession))
+    } else {
+      localStorage.removeItem('aic2026_dres_session')
+    }
+  }, [dresSession])
+
+  // Lưu lịch sử nộp bài
+  useEffect(() => {
+    localStorage.setItem('aic2026_dres_history', JSON.stringify(dresHistory.slice(-50)))
+  }, [dresHistory])
+
+  // Lưu Notepad lines & unit mode
+  useEffect(() => {
+    try { localStorage.setItem('aic2026_notepad_lines', JSON.stringify(notepadLines)) } catch {}
+  }, [notepadLines])
+
+  useEffect(() => {
+    try { localStorage.setItem('aic2026_notepad_unit_mode', notepadUnitMode) } catch {}
+  }, [notepadUnitMode])
+
+  const addDresHistory = (entry) => {
+    setDresHistory(prev => [...prev, { ...entry, time: new Date().toLocaleTimeString('vi-VN') }].slice(-50))
+  }
+
+  // ── Notepad Handlers ──
   const notepadAppend = (line) => {
+    if (!line) return
     setNotepadLines(prev => {
       if (prev.length >= 100) {
         message.warning('Notepad đã đạt giới hạn 100 dòng theo quy định BTC!')
@@ -273,6 +331,95 @@ export default function Jobs() {
       }
       return [...prev, line]
     })
+  }
+
+  const notepadDeleteRow = (idx) => {
+    setNotepadLines(prev => prev.filter((_, i) => i !== idx))
+  }
+
+  const notepadUpdateRow = (idx, val) => {
+    setNotepadLines(prev => prev.map((l, i) => i === idx ? val : l))
+  }
+
+  const notepadClearAll = () => {
+    if (window.confirm(`Xóa toàn bộ ${notepadLines.length} dòng trong Notepad?`)) {
+      setNotepadLines([])
+      message.success('Đã xóa toàn bộ Notepad!')
+    }
+  }
+
+  const notepadExportCsv = () => {
+    if (notepadLines.length === 0) {
+      message.warning('Notepad trống — không có gì để export!')
+      return
+    }
+    const filename = (notepadFile.trim() || 'submission') + '.csv'
+    const csvContent = notepadLines.join('\r\n')
+    const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' })
+    const url  = URL.createObjectURL(blob)
+    const a    = document.createElement('a')
+    a.href     = url
+    a.download = filename
+    document.body.appendChild(a)
+    a.click()
+    document.body.removeChild(a)
+    URL.revokeObjectURL(url)
+    message.success(`💾 Đã xuất file ${filename}!`)
+  }
+
+  // Chuyển đổi toàn bộ Notepad giữa chế độ ms và frameID
+  const notepadConvertAll = (targetUnit) => {
+    setNotepadLines(prev => {
+      return prev.map(line => {
+        // Định dạng 1: KIS / Simple CSV: video_id, number
+        const m1 = line.match(/^([^,]+),\s*(\d+)$/)
+        if (m1) {
+          const vid = m1[1]
+          const num = parseInt(m1[2], 10)
+          if (targetUnit === 'ms') {
+            const ms = num < 150000 ? Math.round((num / 25) * 1000) : num
+            return `${vid},${ms}`
+          } else {
+            const frame = Math.round((num / 1000) * 25)
+            return `${vid},${frame}`
+          }
+        }
+
+        // Định dạng 2: QA: QA-answer-videoId-number
+        const m2 = line.match(/^QA-(.*)-([^-]+)-(\d+)$/)
+        if (m2) {
+          const ans = m2[1]
+          const vid = m2[2]
+          const num = parseInt(m2[3], 10)
+          if (targetUnit === 'ms') {
+            const ms = num < 150000 ? Math.round((num / 25) * 1000) : num
+            return `QA-${ans}-${vid}-${ms}`
+          } else {
+            const frame = Math.round((num / 1000) * 25)
+            return `QA-${ans}-${vid}-${frame}`
+          }
+        }
+
+        return line
+      })
+    })
+    setNotepadUnitMode(targetUnit)
+    message.success(`🔄 Đã quy đổi toàn bộ danh sách sang chế độ ${targetUnit === 'ms' ? 'Miligiây (ms)' : 'Frame ID'}!`)
+  }
+
+  const notepadReorder = () => {
+    const from = dragIdx.current
+    const to   = dragOverIdx.current
+    if (from === null || to === null || from === to) return
+    setNotepadLines(prev => {
+      const arr  = [...prev]
+      const item = arr.splice(from, 1)[0]
+      arr.splice(to, 0, item)
+      return arr
+    })
+    dragIdx.current     = null
+    dragOverIdx.current = null
+    setDragOverState(null)
   }
 
   // Cập nhật mốc sự kiện TRAKE khi người dùng bấm gán trực tiếp từ Trình phát Video
@@ -347,20 +494,20 @@ export default function Jobs() {
   }, [])
 
   // Chọn candidate và MỞ VIDEO XEM NGAY LẬP TỨC
-  const selectAndPlayCandidate = useCallback((candidate, index) => {
+  const selectAndPlayCandidate = useCallback((candidate, index, targetEventIndex = 0) => {
     selectTrakeCandidate(candidate, index)
-    const firstEv = candidate.aligned_events?.[0]
-    const vUrl = firstEv?.video_url || `https://youtube.com/watch?v=${candidate.video_id}`
-    const startSec = Math.max(0, (firstEv?.frame_stamp || 0) - 2)
+    const targetEv = candidate.aligned_events?.[targetEventIndex] || candidate.aligned_events?.[0]
+    const vUrl = targetEv?.video_url || `https://youtube.com/watch?v=${candidate.video_id}`
+    const startSec = Math.max(0, (targetEv?.frame_stamp || 0) - 2)
     setYtUrl({
       url: vUrl,
       start: startSec,
       video_id: candidate.video_id,
-      frame_id: firstEv?.frame_id,
-      fps: firstEv?.fps || 25,
-      frame_stamp: firstEv?.frame_stamp,
-      ocr_text: firstEv?.ocr_text,
-      asr_text: firstEv?.asr_text,
+      frame_id: targetEv?.frame_id,
+      fps: targetEv?.fps || 25,
+      frame_stamp: targetEv?.frame_stamp,
+      ocr_text: targetEv?.ocr_text,
+      asr_text: targetEv?.asr_text,
       original_submission_code: candidate.submission_code,
       submission_code: candidate.submission_code,
       trakeEvents: candidate.aligned_events || [],
@@ -369,64 +516,64 @@ export default function Jobs() {
       },
       onCopy: (code) => {
         navigator.clipboard.writeText(code)
-        notepadAppend(code)
-        message.success(`✅ Đã copy + thêm vào Notepad: ${code}`)
+        message.success(`✅ Đã copy mã nộp: ${code}`)
       }
     })
   }, [selectTrakeCandidate, handleUpdateTrakeEvent])
 
-  const notepadDeleteRow = (idx) => {
-    setNotepadLines(prev => prev.filter((_, i) => i !== idx))
-  }
+  // DRES đăng nhập
+  const handleDresLogin = async (username, password) => {
+    setDresLogging(true)
+    try {
+      const resp = await dresLogin(username, password)
+      const { sessionId, id, role } = resp.data
+      if (!sessionId) throw new Error('Không nhận được sessionId từ DRES')
 
-  const notepadUpdateRow = (idx, val) => {
-    setNotepadLines(prev => prev.map((l, i) => i === idx ? val : l))
-  }
+      // Lấy evaluationID
+      const evalResp = await dresGetEvaluations(sessionId)
+      const evals = Array.isArray(evalResp.data) ? evalResp.data : []
+      setDresEvals(evals)
 
-  const notepadClearAll = () => {
-    if (window.confirm(`Xóa toàn bộ ${notepadLines.length} dòng trong Notepad?`)) {
-      setNotepadLines([])
-      message.success('Đã xóa toàn bộ Notepad!')
+      // Chọn evaluation active đầu tiên
+      const activeEval = evals.find(e => e.status === 'ACTIVE') || evals[0]
+      const session = {
+        sessionId,
+        username,
+        role: role || 'PARTICIPANT',
+        userId: id,
+        evaluationId: activeEval?.id || '',
+        evaluationName: activeEval?.name || '',
+        evaluationStatus: activeEval?.status || 'N/A',
+      }
+      setDresSession(session)
+      message.success(`✅ Đăng nhập DRES thành công! Session: ${sessionId.slice(0, 12)}...`)
+    } catch (err) {
+      const msg = err?.response?.data?.description ?? err?.response?.data?.message ?? err.message
+      message.error('Lỗi đăng nhập DRES: ' + msg)
+    } finally {
+      setDresLogging(false)
     }
   }
 
-  const notepadExportCsv = () => {
-    if (notepadLines.length === 0) {
-      message.warning('Notepad trống — không có gì để export!')
-      return
-    }
-    const filename = (notepadFile.trim() || 'output') + '.csv'
-    const csvContent = notepadLines.join('\r\n')
-    const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' })
-    const url  = URL.createObjectURL(blob)
-    const a    = document.createElement('a')
-    a.href     = url
-    a.download = filename
-    document.body.appendChild(a)
-    a.click()
-    document.body.removeChild(a)
-    URL.revokeObjectURL(url)
-    message.success(`Đã export ${notepadLines.length} dòng → ${filename}`)
+  const handleDresLogout = () => {
+    setDresSession(null)
+    setDresEvals([])
+    localStorage.removeItem('aic2026_dres_session')
+    message.info('Đã đăng xuất DRES')
   }
 
-  // ── Notepad Drag & Drop Reorder ────────────────────────────────────────────
-  const dragIdx     = React.useRef(null)  // index đang kéo
-  const dragOverIdx = React.useRef(null)  // index đang hover qua
-  const [dragOverState, setDragOverState] = useState(null) // để trigger re-render visual
-
-  const notepadReorder = () => {
-    const from = dragIdx.current
-    const to   = dragOverIdx.current
-    if (from === null || to === null || from === to) return
-    setNotepadLines(prev => {
-      const arr  = [...prev]
-      const item = arr.splice(from, 1)[0]
-      arr.splice(to, 0, item)
-      return arr
-    })
-    dragIdx.current     = null
-    dragOverIdx.current = null
-    setDragOverState(null)
+  // Chọn evaluation khác
+  const handleSelectEvaluation = (evalId) => {
+    const ev = dresEvals.find(e => e.id === evalId)
+    if (ev && dresSession) {
+      setDresSession(prev => ({
+        ...prev,
+        evaluationId: ev.id,
+        evaluationName: ev.name,
+        evaluationStatus: ev.status,
+      }))
+      message.success(`Đã chọn Evaluation: ${ev.name}`)
+    }
   }
 
   // ── API Health Check ───────────────────────────────────────────────────────
@@ -641,23 +788,28 @@ export default function Jobs() {
     }
   }, [trakeQuery, trakeOcrQuery, trakeAsrQuery, parseTrakeQuery, model, trakeBlacklist])
 
-  // ── Copy to Clipboard + Append to Notepad ─────────────────────────────────
+  // ── Copy to Clipboard & Notepad ───────────────────────────────────────────
   const copyClipboardByTask = (item) => {
     let text = ''
+    const fps = item.fps || 25
+    const ms = item.frame_stamp ? Math.floor(item.frame_stamp * 1000) : Math.round((item.frame_id / fps) * 1000)
+    const timeVal = notepadUnitMode === 'ms' ? ms : item.frame_id
+
     if (taskType === 'qa') {
       const ans = qaAnswers[item.point_id] !== undefined ? qaAnswers[item.point_id] : (qaUserAnswer || item.answer || '')
-      text = `${item.video_id}, ${item.frame_id}, "${ans.trim()}"`
+      text = `QA-${ans.trim() || '<ans>'}-${item.video_id}-${timeVal}`
     } else if (taskType === 'trake') {
       const candidateList = (trakeResult?.candidate_videos || []).filter(c => !trakeBlacklist.has(c.video_id))
       const activeCand = candidateList[selectedTrakeIdx] || candidateList[0]
-      text = activeCand?.submission_code || trakeResult?.submission?.submission_code || `${item.video_id}, ${item.frame_id}`
+      text = activeCand?.submission_code || trakeResult?.submission?.submission_code || `TR-${item.video_id}-${timeVal}`
     } else {
       // Default KIS
-      text = `${item.video_id}, ${item.frame_id}`
+      text = `${item.video_id},${timeVal}`
     }
+
     navigator.clipboard.writeText(text)
     notepadAppend(text)
-    message.success(`✅ Đã copy + thêm vào Notepad: ${text}`)
+    message.success(`✅ Đã copy & thêm Notepad [${notepadUnitMode === 'ms' ? 'ms' : 'Frame ID'}]: ${text}`)
   }
 
   // ── Current Tab's Active State ─────────────────────────────────────────────
@@ -743,11 +895,9 @@ export default function Jobs() {
       fps:    item.fps,
     }
 
-    const copyLabel = taskType === 'qa'
-      ? `Copy (${item.video_id}, ${item.frame_id}, "${qaResult?.answer || '...'}")`
-      : `Copy (${item.video_id}, ${item.frame_id})`
-
-    const submitBtnLabel = taskType === 'qa' ? 'Nop QA' : taskType === 'trake' ? 'Nop TRAKE' : 'Nop KIS'
+    const timeVal = notepadUnitMode === 'ms' ? infor.mstime : item.frame_id
+    const copyLabel = `📋 Copy & Notepad (${item.video_id}, ${timeVal})`
+    const submitBtnLabel = '🚀 Nộp Bài'
 
     return (
       <div key={item.point_id || `${item.video_id}_${item.frame_id}_${rank}`} className={styles.card}>
@@ -860,8 +1010,7 @@ export default function Jobs() {
                   answer: qaAnswers[item.point_id] !== undefined ? qaAnswers[item.point_id] : (qaUserAnswer || item.answer || ''),
                   onCopy: (code) => {
                     navigator.clipboard.writeText(code)
-                    notepadAppend(code)
-                    message.success(`✅ Đã copy + thêm vào Notepad: ${code}`)
+                    message.success(`✅ Đã copy mã nộp: ${code}`)
                   }
                 })}
               >
@@ -878,11 +1027,12 @@ export default function Jobs() {
                   item: item,
                   video_id: item.video_id,
                   frame_id: item.frame_id,
-                  fps: item.fps,
+                  fps: item.fps || 25,
+                  frame_stamp: item.frame_stamp,
+                  mstime: item.frame_stamp ? Math.floor(item.frame_stamp * 1000) : Math.round((item.frame_id / (item.fps || 25)) * 1000),
                   answer: ans,
-                  submission_code: taskType === 'qa'
-                    ? `${item.video_id}, ${item.frame_id}, "${ans.trim()}"`
-                    : `${item.video_id}, ${item.frame_id}`
+                  ocr_text: item.ocr_text,
+                  asr_text: item.asr_text,
                 })
                 setAnsOpen(true)
               }}
@@ -895,160 +1045,496 @@ export default function Jobs() {
     )
   }
 
-  // ── Notepad Panel Component ────────────────────────────────────────────────
-  const NotepadPanel = (
+  // ── DRES Panel Component ───────────────────────────────────────────────────
+  const [dresUser, setDresUser] = useState('')
+  const [dresPass, setDresPass] = useState('')
+  const [dresUrl,  setDresUrl]  = useState(() => getDresBaseUrl())
+
+  const SidePanel = (
     <>
-      {/* Floating toggle button (hiện khi panel đóng) */}
-      {!notepadOpen && (
-        <button
-          id="notepad-toggle-btn"
-          className={styles.notepadToggle}
-          onClick={() => setNotepadOpen(true)}
-          title="Mở CSV Notepad"
+      {/* Floating toggle buttons (hiện khi panel đóng) */}
+      {!dresOpen && (
+        <div
+          id="sidepanel-toggle-container"
+          style={{
+            position: 'fixed',
+            right: 0,
+            top: '50%',
+            transform: 'translateY(-50%)',
+            zIndex: 200,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '2px',
+          }}
         >
-          📋 CSV
-          {notepadLines.length > 0 && (
-            <span className={styles.notepadToggleBadge}>{notepadLines.length}</span>
-          )}
-        </button>
+          <button
+            id="dres-toggle-btn"
+            className={styles.notepadToggle}
+            onClick={() => { setSidePanelTab('dres'); setDresOpen(true) }}
+            title="Mở DRES Nộp Trực Tuyến"
+            style={{
+              background: dresSession?.sessionId ? '#1677ff' : '#ff4d4f',
+              color: '#fff',
+              position: 'static',
+              transform: 'none',
+              borderRadius: '8px 0 0 0',
+              padding: '12px 7px',
+            }}
+          >
+            🚀 DRES
+            {dresSession?.sessionId && (
+              <span className={styles.notepadToggleBadge} style={{ background: '#fff', color: '#1677ff' }}>✓</span>
+            )}
+          </button>
+          <button
+            id="notepad-toggle-btn"
+            className={styles.notepadToggle}
+            onClick={() => { setSidePanelTab('notepad'); setDresOpen(true) }}
+            title="Mở CSV Notepad"
+            style={{
+              background: '#52c41a',
+              color: '#fff',
+              position: 'static',
+              transform: 'none',
+              borderRadius: '0 0 0 8px',
+              padding: '12px 7px',
+            }}
+          >
+            📋 CSV
+            {notepadLines.length > 0 && (
+              <span className={styles.notepadToggleBadge}>{notepadLines.length}</span>
+            )}
+          </button>
+        </div>
       )}
 
       {/* Side Panel */}
       <aside
-        id="notepad-panel"
-        className={`${styles.notepadPanel} ${notepadOpen ? '' : styles.notepadPanelHidden}`}
+        id="dres-panel"
+        className={`${styles.notepadPanel} ${dresOpen ? '' : styles.notepadPanelHidden}`}
       >
-        {/* Header */}
-        <div className={styles.notepadHeader}>
-          <span className={styles.notepadTitle}>📋 CSV Notepad ({notepadLines.length}/100)</span>
+        {/* Header Tabs: DRES vs Notepad */}
+        <div style={{
+          display: 'flex',
+          background: '#0958d9',
+          color: '#fff',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          borderBottom: '1px solid rgba(255,255,255,0.15)',
+          padding: '2px 4px 0 4px',
+          flexShrink: 0
+        }}>
+          <div style={{ display: 'flex', gap: '4px', flex: 1 }}>
+            <button
+              onClick={() => setSidePanelTab('dres')}
+              style={{
+                flex: 1,
+                padding: '9px 4px',
+                border: 'none',
+                background: sidePanelTab === 'dres' ? '#fff' : 'transparent',
+                color: sidePanelTab === 'dres' ? '#0958d9' : '#e6f4ff',
+                borderRadius: '6px 6px 0 0',
+                fontWeight: 'bold',
+                fontSize: '12px',
+                cursor: 'pointer',
+                transition: 'all 0.15s',
+              }}
+            >
+              🚀 DRES {dresSession?.sessionId ? '🟢' : ''}
+            </button>
+            <button
+              onClick={() => setSidePanelTab('notepad')}
+              style={{
+                flex: 1,
+                padding: '9px 4px',
+                border: 'none',
+                background: sidePanelTab === 'notepad' ? '#fff' : 'transparent',
+                color: sidePanelTab === 'notepad' ? '#237804' : '#e6f4ff',
+                borderRadius: '6px 6px 0 0',
+                fontWeight: 'bold',
+                fontSize: '12px',
+                cursor: 'pointer',
+                transition: 'all 0.15s',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '4px'
+              }}
+            >
+              📋 CSV Notepad
+              {notepadLines.length > 0 && (
+                <span style={{
+                  background: sidePanelTab === 'notepad' ? '#52c41a' : '#fff',
+                  color: sidePanelTab === 'notepad' ? '#fff' : '#0958d9',
+                  borderRadius: '999px',
+                  fontSize: '10px',
+                  fontWeight: '800',
+                  padding: '1px 5px'
+                }}>
+                  {notepadLines.length}
+                </span>
+              )}
+            </button>
+          </div>
           <button
             className={styles.notepadCloseBtn}
-            onClick={() => setNotepadOpen(false)}
+            onClick={() => setDresOpen(false)}
             title="Thu nhỏ panel"
+            style={{ margin: '0 6px', width: '24px', height: '24px', fontSize: '14px' }}
           >
             ×
           </button>
         </div>
 
-        {/* Filename input */}
-        <div className={styles.notepadFilenameRow}>
-          <span className={styles.notepadFilenameLabel}>Tên file:</span>
-          <input
-            id="notepad-filename-input"
-            className={styles.notepadFilenameInput}
-            type="text"
-            value={notepadFile}
-            onChange={e => setNotepadFile(e.target.value)}
-            placeholder="query-1-kis"
-            spellCheck={false}
-          />
-          <span className={styles.notepadFilenameExt}>.csv</span>
-        </div>
-
-        {/* Info bar */}
-        <div className={styles.notepadInfo}>
-          <span>Click nút xanh trên card để thêm dòng</span>
-          <span style={{ color: notepadLines.length >= 100 ? '#ff4d4f' : '#8c8c8c' }}>
-            {notepadLines.length}/100 dòng
-          </span>
-        </div>
-
-        {/* Body — danh sách dòng */}
-        <div className={styles.notepadBody}>
-          {notepadLines.length === 0 ? (
-            <div className={styles.notepadEmpty}>
-              <span style={{ fontSize: '28px' }}>📄</span>
-              <span>Chưa có dòng nào</span>
-              <span style={{ fontSize: '11px', color: '#bfbfbf', lineHeight: 1.6 }}>
-                Bấm nút xanh lá <strong>"Copy (...)"</strong><br/>
-                trên card frame để thêm vào đây
-              </span>
-            </div>
-          ) : (
-            notepadLines.map((line, idx) => (
-              <div
-                key={idx}
-                className={[
-                  styles.notepadRow,
-                  dragOverState === idx ? styles.notepadRowDragOver : ''
-                ].join(' ')}
-                draggable
-                onDragStart={() => { dragIdx.current = idx }}
-                onDragOver={e => {
-                  e.preventDefault()
-                  dragOverIdx.current = idx
-                  setDragOverState(idx)
-                }}
-                onDragLeave={() => {
-                  if (dragOverIdx.current === idx) setDragOverState(null)
-                }}
-                onDrop={e => {
-                  e.preventDefault()
-                  notepadReorder()
-                }}
-                onDragEnd={() => {
-                  dragIdx.current     = null
-                  dragOverIdx.current = null
-                  setDragOverState(null)
-                }}
-              >
-                {/* Drag handle */}
-                <span className={styles.notepadDragHandle} title="Kéo để sắp xếp">⠿</span>
-                <span className={styles.notepadRowNum}>{idx + 1}.</span>
-                <textarea
-                  className={styles.notepadRowText}
-                  value={line}
-                  rows={1}
-                  onChange={e => {
-                    e.target.style.height = 'auto'
-                    e.target.style.height = e.target.scrollHeight + 'px'
-                    notepadUpdateRow(idx, e.target.value)
+        {/* ────── TAB 1: DRES TAB CONTENT ────── */}
+        {sidePanelTab === 'dres' && (
+          <div style={{ padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: '10px', flex: 1, overflowY: 'auto' }}>
+            {/* Server URL */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+              <div style={{ fontSize: '11px', color: '#595959', fontWeight: 'bold' }}>🌐 DRES Server URL:</div>
+              <div style={{ display: 'flex', gap: '4px', alignItems: 'center' }}>
+                <input
+                  type="text"
+                  value={dresUrl}
+                  onChange={e => setDresUrl(e.target.value)}
+                  onBlur={() => { setDresBaseUrl(dresUrl); }}
+                  onKeyDown={e => { if (e.key === 'Enter') { setDresBaseUrl(dresUrl); e.target.blur(); message.success('Đã lưu URL DRES: ' + getDresBaseUrl()) } }}
+                  placeholder="https://eventretrieval.one"
+                  style={{
+                    flex: 1,
+                    padding: '5px 8px',
+                    borderRadius: '4px',
+                    border: '1.5px solid #d9d9d9',
+                    fontSize: '11.5px',
+                    outline: 'none',
+                    fontFamily: 'monospace',
+                    color: '#1677ff'
                   }}
-                  onFocus={e => {
-                    e.target.style.height = 'auto'
-                    e.target.style.height = e.target.scrollHeight + 'px'
-                  }}
-                  onMouseDown={e => e.stopPropagation()}
                   spellCheck={false}
                 />
                 <button
-                  className={styles.notepadRowDel}
-                  onClick={() => notepadDeleteRow(idx)}
-                  title={`Xóa dòng ${idx + 1}`}
+                  onClick={() => { setDresBaseUrl(dresUrl); message.success('Đã lưu URL: ' + getDresBaseUrl()) }}
+                  style={{ padding: '4px 8px', borderRadius: '4px', border: '1px solid #d9d9d9', background: '#fafafa', cursor: 'pointer', fontSize: '11px', fontWeight: 'bold', color: '#595959' }}
+                  title="Lưu URL"
                 >
-                  🗑
+                  💾
                 </button>
               </div>
-            ))
-          )}
-        </div>
+              <div style={{ fontSize: '10px', color: '#bfbfbf' }}>Nhập URL server DRES do BTC cung cấp, Enter để lưu</div>
+            </div>
 
-        {/* Footer */}
-        <div className={styles.notepadFooter}>
-          <button
-            id="notepad-clear-btn"
-            className={styles.notepadBtnClear}
-            onClick={notepadClearAll}
-            disabled={notepadLines.length === 0}
-          >
-            🗑 Xóa tất cả
-          </button>
-          <button
-            id="notepad-export-btn"
-            className={styles.notepadBtnExport}
-            onClick={notepadExportCsv}
-            disabled={notepadLines.length === 0}
-          >
-            💾 Export .csv
-          </button>
-        </div>
+            {!dresSession?.sessionId ? (
+              /* Login Form */
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                <div style={{ fontSize: '12px', fontWeight: 'bold', color: '#262626' }}>Đăng nhập DRES</div>
+                <input
+                  type="text"
+                  placeholder="Username"
+                  value={dresUser}
+                  onChange={e => setDresUser(e.target.value)}
+                  style={{ padding: '6px 10px', borderRadius: '4px', border: '1.5px solid #d9d9d9', fontSize: '12.5px', outline: 'none' }}
+                  onKeyDown={e => { if (e.key === 'Enter') handleDresLogin(dresUser, dresPass) }}
+                />
+                <input
+                  type="password"
+                  placeholder="Password"
+                  value={dresPass}
+                  onChange={e => setDresPass(e.target.value)}
+                  style={{ padding: '6px 10px', borderRadius: '4px', border: '1.5px solid #d9d9d9', fontSize: '12.5px', outline: 'none' }}
+                  onKeyDown={e => { if (e.key === 'Enter') handleDresLogin(dresUser, dresPass) }}
+                />
+                <button
+                  onClick={() => handleDresLogin(dresUser, dresPass)}
+                  disabled={dresLogging || !dresUser.trim() || !dresPass.trim()}
+                  style={{
+                    background: dresLogging ? '#d9d9d9' : '#1677ff',
+                    color: '#fff',
+                    border: 'none',
+                    borderRadius: '6px',
+                    padding: '8px 0',
+                    fontWeight: 'bold',
+                    fontSize: '13px',
+                    cursor: dresLogging ? 'wait' : 'pointer',
+                  }}
+                >
+                  {dresLogging ? 'Đang đăng nhập...' : '🔐 Đăng nhập DRES'}
+                </button>
+              </div>
+            ) : (
+              /* Session Info */
+              <>
+                <div style={{
+                  background: '#f6ffed',
+                  border: '1.5px solid #b7eb8f',
+                  borderRadius: '6px',
+                  padding: '8px 10px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '4px',
+                  fontSize: '11.5px'
+                }}>
+                  <div style={{ fontWeight: 'bold', color: '#237804' }}>
+                    ✅ {dresSession.username} ({dresSession.role})
+                  </div>
+                  <div style={{ color: '#595959', wordBreak: 'break-all' }}>
+                    Session: <code style={{ fontSize: '10px', color: '#1677ff' }}>{dresSession.sessionId}</code>
+                  </div>
+                  <div style={{ color: '#595959' }}>
+                    Evaluation: <strong style={{ color: '#0958d9' }}>{dresSession.evaluationName || dresSession.evaluationId?.slice(0,16) || 'N/A'}</strong>
+                    {dresSession.evaluationStatus && (
+                      <Tag
+                        color={dresSession.evaluationStatus === 'ACTIVE' ? 'green' : 'default'}
+                        style={{ marginLeft: '6px', fontSize: '10px', padding: '0 4px' }}
+                      >
+                        {dresSession.evaluationStatus}
+                      </Tag>
+                    )}
+                  </div>
+                </div>
+
+                {/* Chọn Evaluation */}
+                {dresEvals.length > 1 && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                    <span style={{ fontSize: '11px', fontWeight: 'bold', color: '#595959' }}>Chọn Evaluation:</span>
+                    <Select
+                      value={dresSession.evaluationId}
+                      onChange={handleSelectEvaluation}
+                      size="small"
+                      style={{ width: '100%' }}
+                    >
+                      {dresEvals.map(ev => (
+                        <Option key={ev.id} value={ev.id}>
+                          {ev.name} ({ev.status})
+                        </Option>
+                      ))}
+                    </Select>
+                  </div>
+                )}
+
+                {/* Lịch sử nộp gần nhất */}
+                <div style={{ fontSize: '11.5px', fontWeight: 'bold', color: '#595959', marginTop: '4px' }}>
+                  📝 Lịch sử nộp ({dresHistory.length})
+                </div>
+                <div style={{ flex: 1, overflowY: 'auto', maxHeight: '280px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                  {dresHistory.length === 0 ? (
+                    <div style={{ textAlign: 'center', padding: '20px 0', color: '#bfbfbf', fontSize: '12px' }}>
+                      Chưa có lần nộp nào
+                    </div>
+                  ) : (
+                    [...dresHistory].reverse().map((h, i) => (
+                      <div key={i} style={{
+                        background: h.ok ? '#f6ffed' : '#fff1f0',
+                        border: `1px solid ${h.ok ? '#b7eb8f' : '#ffa39e'}`,
+                        borderRadius: '4px',
+                        padding: '4px 8px',
+                        fontSize: '10.5px',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '2px'
+                      }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                          <span style={{ fontWeight: 'bold', color: h.ok ? '#237804' : '#ff4d4f' }}>
+                            {h.ok ? '✅' : '❌'} {h.type}
+                          </span>
+                          <span style={{ color: '#8c8c8c' }}>{h.time}</span>
+                        </div>
+                        <div style={{ color: '#595959', wordBreak: 'break-all' }}>{h.code}</div>
+                      </div>
+                    ))
+                  )}
+                </div>
+
+                {/* Đăng xuất */}
+                <button
+                  onClick={handleDresLogout}
+                  style={{
+                    background: '#fff1f0',
+                    border: '1px solid #ffa39e',
+                    color: '#ff4d4f',
+                    borderRadius: '4px',
+                    padding: '6px 0',
+                    fontWeight: 'bold',
+                    fontSize: '11.5px',
+                    cursor: 'pointer',
+                    marginTop: '4px'
+                  }}
+                >
+                  🚪 Đăng xuất DRES
+                </button>
+              </>
+            )}
+          </div>
+        )}
+
+        {/* ────── TAB 2: NOTEPAD TAB CONTENT ────── */}
+        {sidePanelTab === 'notepad' && (
+          <div style={{ display: 'flex', flexDirection: 'column', flex: 1, overflow: 'hidden' }}>
+            {/* Unit Mode Selector (Frame ID vs ms) */}
+            <div style={{ padding: '8px 12px', background: '#f0f5ff', borderBottom: '1px solid #adc6ff', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span style={{ fontSize: '11.5px', fontWeight: 'bold', color: '#0958d9' }}>
+                  🎯 Chế độ nộp:
+                </span>
+                <div style={{ display: 'flex', background: '#fff', border: '1.5px solid #1677ff', borderRadius: '4px', overflow: 'hidden' }}>
+                  <button
+                    onClick={() => { setNotepadUnitMode('frame'); message.info('Notepad: Đã chọn chế độ Frame ID') }}
+                    style={{
+                      padding: '3px 8px', fontSize: '11px', fontWeight: 'bold', border: 'none', cursor: 'pointer',
+                      background: notepadUnitMode === 'frame' ? '#1677ff' : '#fff',
+                      color: notepadUnitMode === 'frame' ? '#fff' : '#1677ff',
+                    }}
+                  >
+                    Frame ID
+                  </button>
+                  <button
+                    onClick={() => { setNotepadUnitMode('ms'); message.info('Notepad: Đã chọn chế độ Miligiây (ms)') }}
+                    style={{
+                      padding: '3px 8px', fontSize: '11px', fontWeight: 'bold', border: 'none', cursor: 'pointer',
+                      background: notepadUnitMode === 'ms' ? '#52c41a' : '#fff',
+                      color: notepadUnitMode === 'ms' ? '#fff' : '#389e0d',
+                    }}
+                  >
+                    Miligiây (ms)
+                  </button>
+                </div>
+              </div>
+              <div style={{ fontSize: '10.5px', color: '#595959', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span>
+                  {notepadUnitMode === 'frame' ? 'Định dạng: video_id,frame_id' : 'Định dạng: video_id,mstime'}
+                </span>
+                {notepadLines.length > 0 && (
+                  <button
+                    onClick={() => notepadConvertAll(notepadUnitMode === 'frame' ? 'ms' : 'frame')}
+                    style={{ background: 'none', border: 'none', color: '#1677ff', cursor: 'pointer', fontSize: '10.5px', textDecoration: 'underline', padding: 0 }}
+                    title="Quy đổi tất cả các dòng hiện có"
+                  >
+                    🔄 Đổi tất cả sang {notepadUnitMode === 'frame' ? 'ms' : 'frame'}
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Filename Row */}
+            <div className={styles.notepadFilenameRow}>
+              <span className={styles.notepadFilenameLabel}>Tên file:</span>
+              <input
+                id="notepad-filename-input"
+                className={styles.notepadFilenameInput}
+                type="text"
+                value={notepadFile}
+                onChange={e => setNotepadFile(e.target.value)}
+                placeholder="query-1"
+                spellCheck={false}
+              />
+              <span className={styles.notepadFilenameExt}>.csv</span>
+            </div>
+
+            {/* Info bar */}
+            <div className={styles.notepadInfo}>
+              <span>📋 {notepadLines.length}/100 dòng</span>
+              {notepadLines.length > 0 && (
+                <button
+                  style={{ background: 'none', border: 'none', color: '#ff4d4f', cursor: 'pointer', fontSize: '11px', fontWeight: 'bold', padding: 0 }}
+                  onClick={notepadClearAll}
+                >
+                  Xóa tất cả
+                </button>
+              )}
+            </div>
+
+            {/* Notepad Rows Body */}
+            <div className={styles.notepadBody}>
+              {notepadLines.length === 0 ? (
+                <div className={styles.notepadEmpty}>
+                  <span style={{ fontSize: '28px' }}>📝</span>
+                  <div style={{ fontWeight: 'bold', color: '#595959' }}>Notepad trống</div>
+                  <div style={{ fontSize: '11.5px', color: '#8c8c8c', lineHeight: '1.4' }}>
+                    Bấm <strong>Copy</strong> tại kết quả tìm kiếm hoặc <strong>Thêm Notepad</strong> trong Form nộp để lưu đáp án vào đây!
+                  </div>
+                </div>
+              ) : (
+                notepadLines.map((line, idx) => (
+                  <div
+                    key={idx}
+                    className={[
+                      styles.notepadRow,
+                      dragOverState === idx ? styles.notepadRowDragOver : ''
+                    ].join(' ')}
+                    draggable
+                    onDragStart={() => { dragIdx.current = idx }}
+                    onDragOver={e => {
+                      e.preventDefault()
+                      dragOverIdx.current = idx
+                      setDragOverState(idx)
+                    }}
+                    onDrop={() => { notepadReorder() }}
+                    onDragEnd={() => {
+                      dragIdx.current = null
+                      dragOverIdx.current = null
+                      setDragOverState(null)
+                    }}
+                  >
+                    <span className={styles.notepadDragHandle} title="Kéo để đổi thứ tự">⠿</span>
+                    <span className={styles.notepadRowNum}>#{idx + 1}</span>
+                    <input
+                      className={styles.notepadRowText}
+                      value={line}
+                      onChange={e => notepadUpdateRow(idx, e.target.value)}
+                      spellCheck={false}
+                    />
+                    <button
+                      className={styles.notepadRowDel}
+                      onClick={() => notepadDeleteRow(idx)}
+                      title="Xóa dòng này"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+
+            {/* Notepad Footer */}
+            <div className={styles.notepadFooter}>
+              <button
+                className={styles.notepadBtnClear}
+                onClick={notepadClearAll}
+                disabled={notepadLines.length === 0}
+                style={{ flex: 1, padding: '7px 0', fontSize: '11.5px' }}
+              >
+                Xóa hết
+              </button>
+              <button
+                className={styles.notepadBtnCopy}
+                onClick={() => {
+                  if (notepadLines.length === 0) return
+                  navigator.clipboard.writeText(notepadLines.join('\n'))
+                  message.success(`📋 Đã copy toàn bộ ${notepadLines.length} dòng!`)
+                }}
+                disabled={notepadLines.length === 0}
+                style={{ flex: 1.2, padding: '7px 0', fontSize: '11.5px' }}
+              >
+                Copy tất cả
+              </button>
+              <button
+                id="notepad-export-btn"
+                className={styles.notepadBtnExport}
+                onClick={notepadExportCsv}
+                disabled={notepadLines.length === 0}
+                style={{ flex: 1.4, padding: '7px 0', fontSize: '11.5px' }}
+              >
+                💾 Tải .csv
+              </button>
+            </div>
+          </div>
+        )}
       </aside>
     </>
   )
 
   return (
     <div className={styles.appContainer}>
-      {NotepadPanel}
+      {SidePanel}
       {/* Top Navbar */}
       <header className={styles.header}>
         <div className={styles.headerLeft}>
@@ -1067,13 +1553,6 @@ export default function Jobs() {
                 className={taskType === t.key ? styles.taskTabActive : styles.taskTab}
                 onClick={() => {
                   setTaskType(t.key)
-                  if (t.key === 'trake') {
-                    if (notepadFile === 'query-1-kis' || notepadFile === 'query-1-qa') setNotepadFile('query-1-trake')
-                  } else if (t.key === 'qa') {
-                    if (notepadFile === 'query-1-kis' || notepadFile === 'query-1-trake') setNotepadFile('query-1-qa')
-                  } else if (t.key === 'kis') {
-                    if (notepadFile === 'query-1-qa' || notepadFile === 'query-1-trake') setNotepadFile('query-1-kis')
-                  }
                 }}
               >
                 {t.label}
@@ -1098,7 +1577,7 @@ export default function Jobs() {
       </header>
 
       {/* Main Container */}
-      <main className={`${styles.main} ${notepadOpen ? styles.mainWithNotepad : ''}`}>
+      <main className={`${styles.main} ${dresOpen ? styles.mainWithNotepad : ''}`}>
         {/* ── TAB 1: KIS SEARCH PANEL ── */}
         {taskType === 'kis' && (
           <div className={styles.searchPanel}>
@@ -1545,8 +2024,7 @@ export default function Jobs() {
                     original_submission_code: qaResult.submission_code,
                     onCopy: (code) => {
                       navigator.clipboard.writeText(code)
-                      notepadAppend(code)
-                      message.success(`✅ Đã copy + thêm vào Notepad: ${code}`)
+                      message.success(`✅ Đã copy mã nộp: ${code}`)
                     }
                   })}
                 >
@@ -1654,7 +2132,7 @@ export default function Jobs() {
                   boxShadow: '0 2px 10px rgba(0, 0, 0, 0.04)'
                 }}>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px', marginBottom: '14px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                       <span style={{ fontSize: '15.5px', fontWeight: 'bold', color: '#0958d9' }}>
                         🎯 Danh Sách {candidateVideos.length} Candidate Videos Đề Xuất
                       </span>
@@ -1666,6 +2144,9 @@ export default function Jobs() {
                           {trakeBlacklist.size} video đã ẩn
                         </Tag>
                       )}
+                      <span style={{ fontSize: '12px', color: '#8c8c8c', marginLeft: '4px' }}>
+                        💡 Rê chuột qua các ô E1..E4 để đổi ảnh to xem chi tiết
+                      </span>
                     </div>
 
                     <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
@@ -1696,79 +2177,191 @@ export default function Jobs() {
 
                   <div style={{
                     display: 'grid',
-                    gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))',
-                    gap: '12px',
-                    maxHeight: '340px',
+                    gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))',
+                    gap: '16px',
+                    maxHeight: '560px',
                     overflowY: 'auto',
-                    paddingRight: '4px'
+                    padding: '4px 6px 4px 2px'
                   }}>
                     {filteredCandidates.map((cand, idx) => {
                       const isSelected = activeCandidate?.video_id === cand.video_id
+                      const activeHoverIdx = trakeCardHover[cand.video_id] ?? 0
+                      const activeEv = (cand.aligned_events && cand.aligned_events[activeHoverIdx]) || cand.aligned_events?.[0]
+                      const mainImgUrl = makeImageUrl(activeEv)
+
                       return (
                         <div
                           key={cand.video_id}
                           style={{
-                            background: isSelected ? '#e6f4ff' : '#fafafa',
-                            border: isSelected ? '2px solid #1677ff' : '1px solid #e8e8e8',
-                            borderRadius: '8px',
-                            padding: '10px 12px',
+                            background: isSelected ? '#f0f7ff' : '#ffffff',
+                            border: isSelected ? '2px solid #1677ff' : '1px solid #d9d9d9',
+                            borderRadius: '10px',
+                            overflow: 'hidden',
                             cursor: 'pointer',
                             transition: 'all 0.2s ease',
-                            boxShadow: isSelected ? '0 2px 8px rgba(22, 119, 255, 0.25)' : 'none',
+                            boxShadow: isSelected ? '0 4px 16px rgba(22, 119, 255, 0.22)' : '0 2px 8px rgba(0, 0, 0, 0.04)',
                             display: 'flex',
-                            flexDirection: 'column',
-                            gap: '8px'
+                            flexDirection: 'column'
                           }}
-                          onClick={() => selectAndPlayCandidate(cand, idx)}
+                          onClick={() => selectAndPlayCandidate(cand, idx, activeHoverIdx)}
                         >
-                          {/* Header: Rank, Video ID, Score, Span */}
-                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-                              <span style={{
-                                background: isSelected ? '#1677ff' : '#8c8c8c',
-                                color: '#fff',
-                                fontSize: '11px',
-                                fontWeight: 'bold',
-                                padding: '1px 6px',
-                                borderRadius: '4px'
-                              }}>
-                                #{cand.rank || (idx + 1)}
-                              </span>
-                              <span style={{ fontWeight: 'bold', fontSize: '13.5px', color: isSelected ? '#1677ff' : '#262626' }}>
+                          {/* ── Main Big Thumbnail (Height: 155px matching KIS/QA .cardThumb) ── */}
+                          <div
+                            style={{
+                              height: '155px',
+                              background: '#141414',
+                              position: 'relative',
+                              overflow: 'hidden',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center'
+                            }}
+                            title={`Click để mở video ${cand.video_id} tại Event ${activeEv?.event_index || 1}`}
+                          >
+                            {mainImgUrl ? (
+                              <img
+                                src={mainImgUrl}
+                                alt=""
+                                loading="lazy"
+                                decoding="async"
+                                style={{
+                                  width: '100%',
+                                  height: '100%',
+                                  objectFit: 'cover',
+                                  display: 'block',
+                                  transition: 'transform 0.25s ease'
+                                }}
+                                onError={e => { e.currentTarget.style.display = 'none' }}
+                              />
+                            ) : (
+                              <div style={{ color: '#8c8c8c', fontSize: '13px', fontWeight: 'bold' }}>
                                 {cand.video_id}
-                              </span>
-                              {isSelected && (
-                                <Tag color="blue" style={{ fontSize: '10.5px', margin: 0, padding: '0 4px' }}>Đang chọn</Tag>
-                              )}
+                              </div>
+                            )}
+
+                            {/* Rank Badge */}
+                            <span style={{
+                              position: 'absolute',
+                              top: '8px',
+                              left: '8px',
+                              background: 'rgba(0, 0, 0, 0.75)',
+                              color: '#ffffff',
+                              fontSize: '11.5px',
+                              fontWeight: 'bold',
+                              padding: '2px 8px',
+                              borderRadius: '4px',
+                              backdropFilter: 'blur(4px)',
+                              boxShadow: '0 2px 4px rgba(0,0,0,0.3)'
+                            }}>
+                              #{cand.rank || (idx + 1)}
+                            </span>
+
+                            {/* Match Tags (OCR / ASR) */}
+                            <div style={{ position: 'absolute', top: '8px', left: '48px', display: 'flex', gap: '4px' }}>
                               {cand.has_ocr_match && (
-                                <Tag color="cyan" style={{ fontSize: '10px', margin: 0, padding: '0 3px' }}>🏷️ OCR Khớp</Tag>
+                                <Tag color="cyan" style={{ fontSize: '10px', margin: 0, padding: '0 4px', fontWeight: 'bold', border: 'none', background: 'rgba(19, 194, 194, 0.9)', color: '#fff' }}>
+                                  🏷️ OCR
+                                </Tag>
                               )}
                               {cand.has_asr_match && (
-                                <Tag color="green" style={{ fontSize: '10px', margin: 0, padding: '0 3px' }}>🎙️ ASR Khớp</Tag>
+                                <Tag color="green" style={{ fontSize: '10px', margin: 0, padding: '0 4px', fontWeight: 'bold', border: 'none', background: 'rgba(82, 196, 26, 0.9)', color: '#fff' }}>
+                                  🎙️ ASR
+                                </Tag>
                               )}
                             </div>
-                            <div style={{ fontSize: '11.5px', color: '#595959', textAlign: 'right' }}>
-                              <span>{(cand.score * 100).toFixed(0)}%</span> · <span style={{ color: '#0958d9', fontWeight: 'bold' }}>{cand.span_seconds}s</span>
+
+                            {/* Score Chip */}
+                            <span style={{
+                              position: 'absolute',
+                              top: '8px',
+                              right: '8px',
+                              background: '#1677ff',
+                              color: '#ffffff',
+                              fontSize: '11.5px',
+                              fontWeight: 'bold',
+                              padding: '2px 8px',
+                              borderRadius: '4px',
+                              boxShadow: '0 2px 4px rgba(0,0,0,0.3)'
+                            }}>
+                              {(cand.score * 100).toFixed(0)}%
+                            </span>
+
+                            {/* Event Indicator Banner */}
+                            {activeEv && (
+                              <div style={{
+                                position: 'absolute',
+                                bottom: '6px',
+                                left: '8px',
+                                background: 'rgba(0, 0, 0, 0.75)',
+                                color: '#ffffff',
+                                fontSize: '11px',
+                                padding: '2px 7px',
+                                borderRadius: '4px',
+                                backdropFilter: 'blur(3px)',
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: '5px'
+                              }}>
+                                <span style={{ color: '#69b1ff', fontWeight: 'bold' }}>E{activeEv.event_index}</span>
+                                <span>• Frame #{activeEv.frame_id}</span>
+                                <span style={{ color: '#d9d9d9' }}>({activeEv.frame_stamp}s)</span>
+                              </div>
+                            )}
+
+                            {/* Quick Play Hover Indicator */}
+                            <div style={{
+                              position: 'absolute',
+                              bottom: '6px',
+                              right: '8px',
+                              background: 'rgba(22, 119, 255, 0.85)',
+                              color: '#fff',
+                              fontSize: '10.5px',
+                              padding: '2px 7px',
+                              borderRadius: '4px',
+                              fontWeight: 'bold',
+                              boxShadow: '0 1px 3px rgba(0,0,0,0.3)'
+                            }}>
+                              ▶ Xem
                             </div>
                           </div>
 
-                          {/* Mini thumbnails preview */}
+                          {/* ── Mini Event Thumbnails Strip (Hover to switch Big Thumbnail) ── */}
                           {cand.aligned_events && cand.aligned_events.length > 0 && (
-                            <div style={{ display: 'flex', gap: '4px', overflowX: 'hidden' }}>
+                            <div
+                              style={{
+                                display: 'flex',
+                                gap: '4px',
+                                padding: '6px 8px',
+                                background: isSelected ? '#e6f4ff' : '#f5f7fa',
+                                borderBottom: '1px solid #e8e8e8'
+                              }}
+                              onClick={e => e.stopPropagation()}
+                            >
                               {cand.aligned_events.map((ev, eIdx) => {
                                 const evImg = makeImageUrl(ev)
+                                const isActiveThumb = activeHoverIdx === eIdx
                                 return (
                                   <div
                                     key={eIdx}
                                     style={{
                                       flex: 1,
-                                      height: '42px',
-                                      background: '#e8e8e8',
+                                      height: '46px',
+                                      background: '#e0e0e0',
                                       borderRadius: '4px',
                                       overflow: 'hidden',
-                                      position: 'relative'
+                                      position: 'relative',
+                                      cursor: 'pointer',
+                                      border: isActiveThumb ? '2px solid #1677ff' : '1px solid #d9d9d9',
+                                      boxShadow: isActiveThumb ? '0 0 6px rgba(22, 119, 255, 0.45)' : 'none',
+                                      transition: 'all 0.15s ease',
+                                      transform: isActiveThumb ? 'scale(1.04)' : 'none'
                                     }}
-                                    title={`E${ev.event_index}: Frame #${ev.frame_id} (${ev.frame_stamp}s)`}
+                                    onMouseEnter={() => setTrakeCardHover(prev => ({ ...prev, [cand.video_id]: eIdx }))}
+                                    onClick={() => {
+                                      setTrakeCardHover(prev => ({ ...prev, [cand.video_id]: eIdx }))
+                                      selectAndPlayCandidate(cand, idx, eIdx)
+                                    }}
+                                    title={`E${ev.event_index}: Frame #${ev.frame_id} (${ev.frame_stamp}s) - Rê chuột để phóng to, bấm để xem`}
                                   >
                                     {evImg ? (
                                       <img
@@ -1784,9 +2377,10 @@ export default function Jobs() {
                                       position: 'absolute',
                                       top: '1px',
                                       left: '2px',
-                                      background: 'rgba(0,0,0,0.65)',
+                                      background: isActiveThumb ? '#1677ff' : 'rgba(0,0,0,0.65)',
                                       color: '#fff',
                                       fontSize: '9px',
+                                      fontWeight: 'bold',
                                       padding: '0 3px',
                                       borderRadius: '2px'
                                     }}>
@@ -1798,72 +2392,88 @@ export default function Jobs() {
                             </div>
                           )}
 
-                          {/* Actions: Chọn & Mở Xem, Copy, Ẩn */}
-                          <div style={{ display: 'flex', gap: '6px', alignItems: 'center', marginTop: '2px' }} onClick={e => e.stopPropagation()}>
-                            <button
-                              style={{
-                                flex: 1,
-                                padding: '6px 0',
-                                fontSize: '11.5px',
-                                fontWeight: 'bold',
-                                background: isSelected ? '#0958d9' : '#1677ff',
-                                color: '#fff',
-                                border: 'none',
-                                borderRadius: '4px',
-                                cursor: 'pointer',
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                gap: '4px',
-                                boxShadow: '0 2px 5px rgba(22, 119, 255, 0.3)'
-                              }}
-                              onClick={() => selectAndPlayCandidate(cand, idx)}
-                              title="Chọn video này và mở ngay trình phát video lên màn hình"
-                            >
-                              ▶ {isSelected ? 'Đang xem · Mở Video' : 'Chọn & Xem Video'}
-                            </button>
-                            <button
-                              style={{
-                                padding: '4px 8px',
-                                fontSize: '11px',
-                                background: '#f6ffed',
-                                color: '#389e0d',
-                                border: '1px solid #b7eb8f',
-                                borderRadius: '4px',
-                                cursor: 'pointer',
-                                fontWeight: '500'
-                              }}
-                              title="Copy mã nộp BTC và thêm vào Notepad"
-                              onClick={() => {
-                                navigator.clipboard.writeText(cand.submission_code)
-                                notepadAppend(cand.submission_code)
-                                message.success(`✅ Đã copy + thêm vào Notepad: ${cand.submission_code}`)
-                              }}
-                            >
-                              📋 Copy
-                            </button>
-                            <button
-                              style={{
-                                padding: '4px 8px',
-                                fontSize: '11px',
-                                background: '#fff1f0',
-                                color: '#cf1322',
-                                border: '1px solid #ffa39e',
-                                borderRadius: '4px',
-                                cursor: 'pointer',
-                                fontWeight: 'bold'
-                              }}
-                              title={`Ẩn video ${cand.video_id} khỏi đề xuất TRAKE`}
-                              onClick={() => {
-                                addToBlacklist({ video_id: cand.video_id })
-                                const remaining = candidateVideos.filter(c => c.video_id !== cand.video_id)
-                                if (remaining.length > 0) {
-                                  selectTrakeCandidate(remaining[0], 0)
-                                }
-                              }}
-                            >
-                              🚫 Ẩn
-                            </button>
+                          {/* ── Card Body: Info & Actions ── */}
+                          <div style={{ padding: '8px 10px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                <span style={{ fontWeight: 'bold', fontSize: '13.5px', color: isSelected ? '#1677ff' : '#1f1f1f' }}>
+                                  {cand.video_id}
+                                </span>
+                                {isSelected && (
+                                  <Tag color="blue" style={{ fontSize: '10px', margin: 0, padding: '0 4px', fontWeight: 'bold' }}>Đang chọn</Tag>
+                                )}
+                              </div>
+                              <div style={{ fontSize: '11px', color: '#595959' }}>
+                                ⏱️ <span style={{ color: '#0958d9', fontWeight: 'bold' }}>{cand.span_seconds}s</span> span
+                              </div>
+                            </div>
+
+                            {/* Actions: Mở Video, Copy, Ẩn */}
+                            <div style={{ display: 'flex', gap: '6px', alignItems: 'center', marginTop: '2px' }} onClick={e => e.stopPropagation()}>
+                              <button
+                                style={{
+                                  flex: 1,
+                                  padding: '5px 0',
+                                  fontSize: '11.5px',
+                                  fontWeight: 'bold',
+                                  background: isSelected ? '#0958d9' : '#1677ff',
+                                  color: '#fff',
+                                  border: 'none',
+                                  borderRadius: '5px',
+                                  cursor: 'pointer',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  gap: '4px',
+                                  boxShadow: '0 2px 5px rgba(22, 119, 255, 0.25)'
+                                }}
+                                onClick={() => selectAndPlayCandidate(cand, idx, activeHoverIdx)}
+                                title="Mở trình phát video lên màn hình"
+                              >
+                                ▶ {isSelected ? 'Đang xem · Mở Video' : 'Chọn & Xem Video'}
+                              </button>
+                              <button
+                                style={{
+                                  padding: '4px 8px',
+                                  fontSize: '11px',
+                                  background: '#f6ffed',
+                                  color: '#389e0d',
+                                  border: '1px solid #b7eb8f',
+                                  borderRadius: '5px',
+                                  cursor: 'pointer',
+                                  fontWeight: 'bold'
+                                }}
+                                title="Copy mã nộp BTC"
+                                onClick={() => {
+                                  navigator.clipboard.writeText(cand.submission_code)
+                                  message.success(`✅ Đã copy mã nộp: ${cand.submission_code}`)
+                                }}
+                              >
+                                📋 Copy
+                              </button>
+                              <button
+                                style={{
+                                  padding: '4px 8px',
+                                  fontSize: '11px',
+                                  background: '#fff1f0',
+                                  color: '#cf1322',
+                                  border: '1px solid #ffa39e',
+                                  borderRadius: '5px',
+                                  cursor: 'pointer',
+                                  fontWeight: 'bold'
+                                }}
+                                title={`Ẩn video ${cand.video_id} khỏi đề xuất TRAKE`}
+                                onClick={() => {
+                                  addToBlacklist({ video_id: cand.video_id })
+                                  const remaining = candidateVideos.filter(c => c.video_id !== cand.video_id)
+                                  if (remaining.length > 0) {
+                                    selectTrakeCandidate(remaining[0], 0)
+                                  }
+                                }}
+                              >
+                                🚫 Ẩn
+                              </button>
+                            </div>
                           </div>
                         </div>
                       )
@@ -1934,8 +2544,7 @@ export default function Jobs() {
                         const code = activeCandidate.submission_code
                         if (code) {
                           navigator.clipboard.writeText(code)
-                          notepadAppend(code)
-                          message.success(`✅ Đã copy + thêm vào Notepad: ${code}`)
+                          message.success(`✅ Đã copy mã nộp: ${code}`)
                         }
                       }}
                     >
@@ -2062,8 +2671,7 @@ export default function Jobs() {
                                 },
                                 onCopy: (code) => {
                                   navigator.clipboard.writeText(code)
-                                  notepadAppend(code)
-                                  message.success(`✅ Đã copy + thêm vào Notepad: ${code}`)
+                                  message.success(`✅ Đã copy mã nộp: ${code}`)
                                 }
                               })}
                             >
@@ -2099,20 +2707,22 @@ export default function Jobs() {
                           style={{ background: '#1677ff', color: '#fff', border: 'none', padding: '4px 12px', borderRadius: '4px', fontSize: '12px', cursor: 'pointer', fontWeight: 'bold' }}
                           onClick={() => {
                             const top10 = trakeResult.submission.all_submissions.slice(0, 10)
-                            top10.forEach(s => notepadAppend(s.submission_code))
-                            message.success(`✅ Đã thêm Top 10 biến thể TRAKE vào bảng Notepad!`)
+                            const codes = top10.map(s => s.submission_code).join('\n')
+                            navigator.clipboard.writeText(codes)
+                            message.success(`✅ Đã copy Top 10 biến thể TRAKE!`)
                           }}
                         >
-                          + Thêm Top 10 vào Notepad
+                          📋 Copy Top 10
                         </button>
                         <button
                           style={{ background: '#722ed1', color: '#fff', border: 'none', padding: '4px 12px', borderRadius: '4px', fontSize: '12px', cursor: 'pointer', fontWeight: 'bold' }}
                           onClick={() => {
-                            trakeResult.submission.all_submissions.forEach(s => notepadAppend(s.submission_code))
-                            message.success(`✅ Đã thêm tất cả ${trakeResult.submission.all_submissions.length} biến thể vào bảng Notepad!`)
+                            const codes = trakeResult.submission.all_submissions.map(s => s.submission_code).join('\n')
+                            navigator.clipboard.writeText(codes)
+                            message.success(`✅ Đã copy tất cả ${trakeResult.submission.all_submissions.length} biến thể!`)
                           }}
                         >
-                          + Thêm tất cả vào Notepad
+                          📋 Copy tất cả
                         </button>
                         <Tag color="blue">{trakeResult.submission.portfolio_strategy}</Tag>
                       </div>
@@ -2140,8 +2750,7 @@ export default function Jobs() {
                                   style={{ background: '#52c41a', color: '#fff', border: 'none', padding: '3px 8px', borderRadius: '4px', fontSize: '11px', cursor: 'pointer', fontWeight: 'bold' }}
                                   onClick={() => {
                                     navigator.clipboard.writeText(sub.submission_code)
-                                    notepadAppend(sub.submission_code)
-                                    message.success(`✅ Đã copy Rank #${sIdx + 1} + thêm vào bảng: ${sub.submission_code}`)
+                                    message.success(`✅ Đã copy Rank #${sIdx + 1}: ${sub.submission_code}`)
                                   }}
                                 >
                                   Copy
@@ -2274,35 +2883,29 @@ export default function Jobs() {
                 } : null)
           }
           onCopy={typeof ytUrl === 'object' ? ytUrl.onCopy : null}
+          notepadUnitMode={notepadUnitMode}
+          onAppendToNotepad={notepadAppend}
+          onOpenSubmit={(info) => {
+            setAnsInf({
+              type: taskType,
+              ...info
+            })
+            setAnsOpen(true)
+          }}
           onClose={() => setYtUrl(null)}
         />
       )}
 
       {ansOpen && ansInf && (
-        <>
-          {taskType === 'kis' && (
-            <AnsboxKIS
-              open={ansOpen}
-              onClose={() => setAnsOpen(false)}
-              infor={ansInf}
-            />
-          )}
-          {taskType === 'qa' && (
-            <AnsboxQA
-              open={ansOpen}
-              onClose={() => setAnsOpen(false)}
-              infor={ansInf}
-              suggestedAnswer={qaResult?.answer || ''}
-            />
-          )}
-          {taskType === 'trake' && (
-            <AnsboxTRAKE
-              open={ansOpen}
-              onClose={() => setAnsOpen(false)}
-              inf={ansInf}
-            />
-          )}
-        </>
+        <AnsModal
+          open={ansOpen}
+          onClose={() => setAnsOpen(false)}
+          initialType={ansInf.type || taskType}
+          infor={ansInf}
+          dresSession={dresSession}
+          notepadUnitMode={notepadUnitMode}
+          onAppendToNotepad={notepadAppend}
+        />
       )}
     </div>
   )

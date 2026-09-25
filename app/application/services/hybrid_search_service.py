@@ -95,6 +95,11 @@ class HybridSearchService:
 
         else:
             # 2. Xử lý tìm kiếm 3 luồng độc lập
+            has_ocr_filter = bool(text or objects or detection)
+            has_asr_filter = bool(asr_text and str(asr_text).strip())
+            # Nếu có bộ lọc OCR/ASR kèm theo, mở rộng độ sâu ứng viên để bảo đảm các frame khớp chữ/lời thoại không bị cắt bớt
+            k_cand = max(k_fetch * 2, 120) if (has_ocr_filter or has_asr_filter) else k_fetch
+
             # Luồng 1: Hình ảnh (Visual Vector)
             topk_visual = []
             if query1 and str(query1).strip():
@@ -103,7 +108,7 @@ class HybridSearchService:
                     query1=str(query1).strip(),
                     query2=query2,
                     query3=query3,
-                    k=k_fetch,
+                    k=k_cand,
                     model_name=model_name,
                     augment=bool(augment),
                     video_id=video_id,
@@ -112,7 +117,6 @@ class HybridSearchService:
 
             # Luồng 2: Chữ viết (OCR Text & Object Filter)
             topk_ocr = []
-            has_ocr_filter = bool(text or objects or detection)
             if has_ocr_filter:
                 topk_ocr = self.mongo_repo.fuzzy_search(
                     detection=detection,
@@ -121,12 +125,12 @@ class HybridSearchService:
                     text=text,
                     asr_text=None,
                     video_id=video_id,
-                    k=k_fetch,
+                    k=k_cand,
                 )
 
             # Luồng 3: Lời thoại (ASR Speech)
             topk_asr = []
-            if asr_text and str(asr_text).strip():
+            if has_asr_filter:
                 topk_asr = self.mongo_repo.fuzzy_search(
                     detection=None,
                     objects=None,
@@ -134,7 +138,7 @@ class HybridSearchService:
                     text=None,
                     asr_text=str(asr_text).strip(),
                     video_id=video_id,
-                    k=k_fetch,
+                    k=k_cand,
                 )
 
             # Luồng 4 (2026-09-25): Thuộc tính Traffic Detection/Segmentation (chỉ 298 video
@@ -155,7 +159,17 @@ class HybridSearchService:
             elif active_sources == 1:
                 topk_indices = topk_visual or topk_ocr or topk_asr or topk_traffic
             else:
+                # Đa nguồn: Áp dụng cơ chế RRF trọng số phân cấp toán học chuẩn
+                if task_mode == "qa":
+                    w_vec = 1.0
+                    w_ocr = 1.4
+                    w_asr = 1.3
+                else:
+                    w_vec = 1.2
+                    w_ocr = 1.1
+                    w_asr = 0.9
                 k_const = 60.0
+
                 map_vec = {idx: r for r, idx in enumerate(topk_visual)}
                 map_ocr = {idx: r for r, idx in enumerate(topk_ocr)}
                 map_asr = {idx: r for r, idx in enumerate(topk_asr)}
@@ -243,9 +257,12 @@ class HybridSearchService:
             results = self.mongo_repo.get_by_indices(topk_indices[:k])
 
         # 6. Đính kèm điểm tương đồng (similarity score) chuẩn hóa
+        max_rrf = max(rrf_scores.values()) if (active_sources > 1 and rrf_scores) else 1.0
         for i, doc in enumerate(results):
             idx = doc.get("idx")
-            if idx in score_dict:
+            if active_sources > 1 and idx in rrf_scores:
+                doc["score"] = round(float(rrf_scores[idx] / max_rrf), 4)
+            elif idx in score_dict:
                 raw_s = score_dict[idx]
                 doc["score"] = round(float(max(0.0, min(1.0, (raw_s + 1.0) / 2.0 if raw_s < 0 else raw_s))), 4)
             else:

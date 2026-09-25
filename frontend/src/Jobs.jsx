@@ -8,8 +8,6 @@ import YoutubePlayer from './YoutubePlayer'
 import AnsboxKIS from './AnsboxKIS'
 import AnsboxQA from './AnsboxQA'
 import AnsboxTRAKE from './AnsboxTRAKE'
-import TrafficPanel from './TrafficPanel'
-import TrafficDetectionModal from './TrafficDetectionModal'
 import { searchFrames, listVideos, checkHealth, answerQA, alignTRAKE, getTrakeSpanKeyframes } from './api'
 
 const { Option } = Select
@@ -19,7 +17,6 @@ const TASK_TYPES = [
   { key: 'kis',     label: '1. Textual KIS',     desc: 'Tim kiem 1 khung hinh duy nhat tu mo ta van ban' },
   { key: 'qa',      label: '2. Q&A',             desc: 'Hoi - Dap va trich xuat 1 cau tra loi tu video' },
   { key: 'trake',   label: '3. TRAKE',           desc: 'Can chinh chuoi su kien Event 1..4 theo thoi gian' },
-  { key: 'traffic', label: '4. Traffic Analytics', desc: 'Duyet/loc khung hinh camera giao thong theo so xe, mat do...' },
 ]
 
 // ── Chuan hoa ket qua tra ve tu API (Ho tro ca Flat va Nested Dict) ───────────
@@ -95,8 +92,6 @@ export default function Jobs() {
   const [kisMinVehicleRatio,   setKisMinVehicleRatio]   = useState('')
   const [kisMinTrafficDensity, setKisMinTrafficDensity] = useState('')
 
-  // ── Tab 4: Traffic Analytics - chi 1 state duy nhat can chia se voi Jobs.jsx (modal chi tiet) ──
-  const [trafficDetailFrame, setTrafficDetailFrame] = useState(null)
 
   // ── Tab 2: QA Independent State (Pure Evidence Retrieval + User Answer) ────
   const [qaQuery,        setQaQuery]        = useState('')
@@ -1269,11 +1264,6 @@ export default function Jobs() {
           </div>
         )}
 
-        {/* ── TAB 4: TRAFFIC ANALYTICS PANEL ── */}
-        {taskType === 'traffic' && (
-          <TrafficPanel onOpenDetail={setTrafficDetailFrame} />
-        )}
-
         {/* ── TAB 2: QA SEARCH PANEL ── */}
         {taskType === 'qa' && (
           <div className={styles.searchPanel}>
@@ -2247,13 +2237,6 @@ export default function Jobs() {
           open={inforOpen}
           onClose={() => setInforOpen(false)}
           data={selectedFrame}
-        />
-      )}
-
-      {trafficDetailFrame && (
-        <TrafficDetectionModal
-          frame={trafficDetailFrame}
-          onClose={() => setTrafficDetailFrame(null)}
         />
       )}
 

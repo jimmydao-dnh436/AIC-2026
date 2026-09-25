@@ -494,7 +494,8 @@ def _normalize_doc(d: dict[str, Any], idx_rank: int = 1) -> dict[str, Any]:
 
     # Thuộc tính Traffic Detection/Segmentation (chỉ có ở 298 video N-collection đã được
     # scripts/ingest_traffic_detections.py set_payload) - chỉ đính kèm bản tóm tắt nhẹ để hiển
-    # thị badge nhanh trên KIS ("🚗 3"); danh sách bbox đầy đủ lấy lười qua GET /api/traffic/detail.
+    # thị badge nhanh trên KIS ("🚗 3"). (2026-09-26: tab "Traffic Analytics" độc lập và endpoint
+    # /api/traffic/detail đã bị bỏ - xem ghi chú cuối file - badge này giờ chỉ mang tính hiển thị.)
     traffic = None
     if d.get("has_traffic_data") or any(k in d for k in ("vehicle_count", "seg_road", "traffic_density_proxy")):
         traffic = {
@@ -530,72 +531,10 @@ def _normalize_doc(d: dict[str, Any], idx_rank: int = 1) -> dict[str, Any]:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Traffic Analytics (N-collection): browse/filter theo thuộc tính detection/segmentation.
-# Dữ liệu được nạp bởi scripts/ingest_traffic_detections.py - xem docstring script đó và
-# /root/.claude/plans/dreamy-cuddling-newt.md để biết bối cảnh đầy đủ.
+# (2026-09-26) Đã BỎ HẲN 4 endpoint tab "Traffic Analytics" độc lập (search/videos/stats/detail)
+# theo yêu cầu người dùng - payload Qdrant hiện tại (chỉ đếm số lượng + 2 tỉ lệ segmentation +
+# mật độ) không đủ thông tin (vị trí trái/phải, màu sắc...) để làm 1 tab duyệt/khám phá độc lập
+# có ý nghĩa, và MongoDB 'traffic_detections' (nơi lưu chi tiết bbox/time-series) hiện chưa được
+# nạp đầy đủ. `traffic_filter` vẫn được GIỮ NGUYÊN như 1 tín hiệu rerank thứ 4 trong luồng KIS/QA
+# chính (xem search_main() ở trên + HybridSearchService.search()) - chỉ bỏ phần tách tab riêng.
 # ─────────────────────────────────────────────────────────────────────────────
-@router.post("/traffic/search", tags=["traffic"])
-@router.post("/api/traffic/search", tags=["traffic"])
-@inject
-async def search_traffic(
-    request: Request,
-    qdrant_store: QdrantVectorStore = Depends(Provide[Container.qdrant_store]),
-) -> dict:
-    """Duyệt/lọc thuần theo thuộc tính traffic (không hợp nhất RRF với visual/OCR/ASR) - phục vụ
-    lưới khung hình của tab Traffic Analytics."""
-    data = await request.json() or {}
-    traffic_filter = _resolve_traffic_filter(data.get("filters") or data.get("traffic_filter"))
-    if not traffic_filter:
-        return {"ok": False, "error": "Cần ít nhất 1 điều kiện lọc traffic (vd: min_car_count).", "count": 0, "results": []}
-
-    video_id = data.get("video_id") or data.get("video_id_filter")
-    k = int(data.get("top_k") or data.get("k") or 100)
-
-    indices = qdrant_store.structured_filter_search(
-        range_filters={f: (v, None) for f, v in traffic_filter.items()},
-        video_id=video_id,
-        k=k,
-    )
-    docs = qdrant_store.get_payload_by_indices(indices)
-    results = [_normalize_doc(d, idx_rank=i + 1) for i, d in enumerate(docs[:k])]
-    return {"ok": True, "count": len(results), "total": len(results), "data": {"results": results}, "results": results}
-
-
-@router.get("/traffic/videos", tags=["traffic"])
-@router.get("/api/traffic/videos", tags=["traffic"])
-@inject
-def list_traffic_videos(
-    mongo_repo: MongoMetadataRepository = Depends(Provide[Container.mongo_repo]),
-) -> dict:
-    """Danh sách video_id thuộc N-collection hiện có dữ liệu traffic (để hiển thị bộ chọn video)."""
-    video_ids = mongo_repo.list_traffic_video_ids()
-    return {"ok": True, "video_ids": video_ids, "data": {"video_ids": video_ids}, "total": len(video_ids)}
-
-
-@router.get("/traffic/stats", tags=["traffic"])
-@router.get("/api/traffic/stats", tags=["traffic"])
-@inject
-def get_traffic_stats(
-    video_id: str,
-    mongo_repo: MongoMetadataRepository = Depends(Provide[Container.mongo_repo]),
-) -> dict:
-    """Chuỗi thời gian các chỉ số traffic (vehicle_count, traffic_density_proxy, ...) của 1 video -
-    dùng vẽ biểu đồ mật độ phương tiện theo thời gian trên tab Traffic Analytics."""
-    stats = mongo_repo.get_traffic_stats(video_id)
-    return {"ok": True, "video_id": video_id, "count": len(stats), "data": {"stats": stats}, "stats": stats}
-
-
-@router.get("/traffic/detail", tags=["traffic"])
-@router.get("/api/traffic/detail", tags=["traffic"])
-@inject
-def get_traffic_detail(
-    video_id: str,
-    frame_id: int,
-    mongo_repo: MongoMetadataRepository = Depends(Provide[Container.mongo_repo]),
-) -> dict:
-    """Chi tiết đầy đủ 1 frame (mọi det_<class>_count, seg_<class>, mảng 'detections' bbox) -
-    dùng cho modal xem chi tiết bounding box + tỉ lệ phân vùng."""
-    detail = mongo_repo.get_traffic_detail(video_id, frame_id)
-    if detail is None:
-        return {"ok": False, "error": f"Không tìm thấy dữ liệu traffic cho {video_id}/{frame_id}", "data": None}
-    return {"ok": True, "video_id": video_id, "frame_id": frame_id, "data": detail}

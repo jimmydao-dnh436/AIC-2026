@@ -53,6 +53,9 @@ export default function YoutubePlayer({
   trakeEvents = [],
   onAssignTrakeEvent = null,
   onCopy = null,
+  notepadUnitMode = 'frame',
+  onAppendToNotepad = null,
+  onOpenSubmit = null,
   onClose,
 }) {
   const ytVideoId = parseYouTubeId(url)
@@ -62,6 +65,7 @@ export default function YoutubePlayer({
   const [assignedEvents, setAssignedEvents] = useState(new Set())
   const [flashingIdx, setFlashingIdx] = useState(null)
   const flashTimeoutRef = useRef(null)
+  const [playerUnitMode, setPlayerUnitMode] = useState(notepadUnitMode || 'frame')
 
   const effectiveFps = Number(fps) > 0 ? Number(fps) : 25
   const currentFrame = Math.round(currentTime * effectiveFps)
@@ -69,17 +73,22 @@ export default function YoutubePlayer({
     ? Number(frame_id)
     : Math.round(initialStartTime * effectiveFps)
 
+  const currentMs = Math.round(currentTime * 1000)
+  const initialMs = Math.round(initialStartTime * 1000)
+  const timeVal = playerUnitMode === 'ms' ? currentMs : currentFrame
+  const initialTimeVal = playerUnitMode === 'ms' ? initialMs : initialFrame
+
   // Mã nộp gốc AI ban đầu cho KIS / QA
   const originalSingleCode = originalSubmissionCode || (
     answer && answer.trim()
-      ? `${video_id || ytVideoId || 'VIDEO'}, ${initialFrame}, "${answer.trim()}"`
-      : `${video_id || ytVideoId || 'VIDEO'}, ${initialFrame}`
+      ? `QA-${answer.trim()}-${video_id || ytVideoId || 'VIDEO'}-${initialTimeVal}`
+      : `${video_id || ytVideoId || 'VIDEO'}, ${initialTimeVal}`
   )
 
   // Mã nộp động theo thời gian/frame đang xem cho KIS / QA
   const currentSingleCode = answer && answer.trim()
-    ? `${video_id || ytVideoId || 'VIDEO'}, ${currentFrame}, "${answer.trim()}"`
-    : `${video_id || ytVideoId || 'VIDEO'}, ${currentFrame}`
+    ? `QA-${answer.trim()}-${video_id || ytVideoId || 'VIDEO'}-${timeVal}`
+    : `${video_id || ytVideoId || 'VIDEO'}, ${timeVal}`
 
   // Lưu mã nộp gốc ban đầu do AI tìm được
   const initialGenCode = originalSubmissionCode || (
@@ -177,23 +186,23 @@ export default function YoutubePlayer({
   }
 
   const handleQuickCopy = () => {
-    let copyCode = ''
-    if (answer && answer.trim()) {
-      copyCode = `${video_id || ytVideoId || 'VIDEO'}, ${currentFrame}, "${answer.trim()}"`
-    } else {
-      copyCode = `${video_id || ytVideoId || 'VIDEO'}, ${currentFrame}`
+    navigator.clipboard.writeText(currentSingleCode)
+    if (onAppendToNotepad) {
+      onAppendToNotepad(currentSingleCode)
     }
-    navigator.clipboard.writeText(copyCode)
     if (onCopy) {
-      onCopy(copyCode)
+      onCopy(currentSingleCode)
     } else {
-      message.success(`✅ Đã copy mã nộp: ${copyCode}`)
+      message.success(`✅ Đã copy & thêm vào Notepad [${playerUnitMode === 'ms' ? 'ms' : 'Frame ID'}]: ${currentSingleCode}`)
     }
   }
 
   const handleCopyOriginalSingle = (e) => {
     if (e) e.stopPropagation()
     navigator.clipboard.writeText(originalSingleCode)
+    if (onAppendToNotepad) {
+      onAppendToNotepad(originalSingleCode)
+    }
     if (onCopy) {
       onCopy(originalSingleCode)
     } else {
@@ -810,37 +819,98 @@ export default function YoutubePlayer({
 
               {/* Ô 2: Mã nộp theo frame đang xem (tự động nhảy số) */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: '5px', minWidth: 0 }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <span style={{ fontSize: '12px', fontWeight: 'bold', color: '#237804', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                    🎯 Mã Nộp Tại Frame Đang Xem:
-                    {currentFrame !== initialFrame ? (
-                      <Tag color="success" style={{ margin: 0, padding: '0 4px', fontSize: '10px' }}>
-                        Đã đổi (#{currentFrame})
-                      </Tag>
-                    ) : (
-                      <Tag color="default" style={{ margin: 0, padding: '0 4px', fontSize: '10px' }}>
-                        Trùng frame gốc
-                      </Tag>
-                    )}
-                  </span>
-                  <button
-                    type="button"
-                    style={{
-                      background: '#52c41a',
-                      color: '#ffffff',
-                      border: 'none',
-                      borderRadius: '4px',
-                      padding: '3px 10px',
-                      fontSize: '11px',
-                      fontWeight: 'bold',
-                      cursor: 'pointer',
-                      boxShadow: '0 2px 4px rgba(82,196,26,0.3)',
-                    }}
-                    onClick={handleQuickCopy}
-                    title="Copy mã nộp tại frame đang xem này"
-                  >
-                    📋 Copy Mã Nộp
-                  </button>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                    <span style={{ fontSize: '12px', fontWeight: 'bold', color: '#237804', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                      🎯 Mã Nộp:
+                      {currentFrame !== initialFrame ? (
+                        <Tag color="success" style={{ margin: 0, padding: '0 4px', fontSize: '10px' }}>
+                          #{currentFrame} ({currentMs}ms)
+                        </Tag>
+                      ) : (
+                        <Tag color="default" style={{ margin: 0, padding: '0 4px', fontSize: '10px' }}>
+                          Gốc
+                        </Tag>
+                      )}
+                    </span>
+                    {/* Unit toggle */}
+                    <div style={{ display: 'inline-flex', border: '1px solid #b7eb8f', borderRadius: '3px', overflow: 'hidden' }}>
+                      <button
+                        type="button"
+                        onClick={() => setPlayerUnitMode('frame')}
+                        style={{
+                          padding: '1px 5px', fontSize: '10px', fontWeight: 'bold', border: 'none', cursor: 'pointer',
+                          background: playerUnitMode === 'frame' ? '#52c41a' : '#fff',
+                          color: playerUnitMode === 'frame' ? '#fff' : '#52c41a'
+                        }}
+                      >
+                        Frame
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPlayerUnitMode('ms')}
+                        style={{
+                          padding: '1px 5px', fontSize: '10px', fontWeight: 'bold', border: 'none', cursor: 'pointer',
+                          background: playerUnitMode === 'ms' ? '#52c41a' : '#fff',
+                          color: playerUnitMode === 'ms' ? '#fff' : '#52c41a'
+                        }}
+                      >
+                        ms
+                      </button>
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'flex', gap: '4px' }}>
+                    <button
+                      type="button"
+                      style={{
+                        background: '#1677ff',
+                        color: '#ffffff',
+                        border: 'none',
+                        borderRadius: '4px',
+                        padding: '3px 8px',
+                        fontSize: '11px',
+                        fontWeight: 'bold',
+                        cursor: 'pointer',
+                        boxShadow: '0 2px 4px rgba(22,119,255,0.25)',
+                      }}
+                      onClick={() => {
+                        if (onOpenSubmit) {
+                          onOpenSubmit({
+                            video_id: video_id || ytVideoId,
+                            frame_id: currentFrame,
+                            fps: effectiveFps,
+                            frame_stamp: currentTime,
+                            mstime: currentMs,
+                            answer,
+                            ocr_text,
+                            asr_text,
+                          })
+                        }
+                      }}
+                      title="Mở Form Nộp bài (DRES / Notepad) với khung hình đang xem này"
+                    >
+                      🚀 Nộp Bài
+                    </button>
+                    <button
+                      type="button"
+                      style={{
+                        background: '#52c41a',
+                        color: '#ffffff',
+                        border: 'none',
+                        borderRadius: '4px',
+                        padding: '3px 8px',
+                        fontSize: '11px',
+                        fontWeight: 'bold',
+                        cursor: 'pointer',
+                        boxShadow: '0 2px 4px rgba(82,196,26,0.3)',
+                      }}
+                      onClick={handleQuickCopy}
+                      title="Copy mã nộp và thêm vào Notepad"
+                    >
+                      📋 Copy & Thêm
+                    </button>
+                  </div>
                 </div>
                 <code style={{
                   fontSize: '12px',

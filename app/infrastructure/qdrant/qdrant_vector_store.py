@@ -73,6 +73,73 @@ class QdrantVectorStore(VectorStorePort):
             logger.warning("Could not retrieve payloads from Qdrant: %s", e)
             return []
 
+    def list_video_ids(self) -> list[str]:
+        """Lấy TOÀN BỘ video_id phân biệt có trong Qdrant (mọi collection L25/M/S/N, bất kể
+        video đó đã có OCR/ASR trong MongoDB hay chưa).
+
+        (2026-09-26) Trước đây "Lọc theo Video ID" trên UI dùng
+        MongoMetadataRepository.list_video_ids() - hàm đó chỉ distinct('video_id') trên
+        COLLECTION OCR của Mongo, nên video nào chưa được ingest OCR (vd một số video M-
+        collection batch 2) sẽ hoàn toàn vắng mặt khỏi danh sách dù vẫn tồn tại đầy đủ trong
+        Qdrant. Hàm này lấy trực tiếp từ Qdrant - nguồn duy nhất có đủ mọi video không phụ
+        thuộc tiến độ ingest OCR/ASR.
+
+        Ưu tiên Qdrant Facet API (client.facet(), có từ Qdrant server 1.10+ - server hiện tại
+        1.19.0 đã hỗ trợ, và field 'video_id' đã có payload index sẵn trong _ensure_collection())
+        vì nhanh hơn nhiều so với quét toàn bộ ~500k point. Nếu client/server không hỗ trợ facet
+        (vd qdrant-client cài trên máy nào đó là bản cũ hơn), fallback về scroll() thủ công, chỉ
+        đọc field 'video_id' (with_payload=["video_id"]) để nhẹ, phân trang bằng offset tới khi
+        hết điểm.
+
+        LƯU Ý (2026-09-26, đã xác minh trực tiếp bằng inspect.signature() trên qdrant-client
+        1.19.1 - bản cài thật trên máy user): facet() của bản client này KHÔNG có tham số
+        'offset' và KHÔNG phân trang cursor (FacetResponse chỉ có field 'hits', không có
+        'next_page_offset') - khác với API 1 số bản/server khác. Gọi facet(offset=...) làm
+        toàn bộ lệnh gọi ném lỗi "Unknown arguments: ['offset']", khiến facet() luôn fail và
+        rơi vào nhánh except - ĐÃ SỬA: gọi facet() ĐÚNG 1 LẦN DUY NHẤT với 'limit' đủ lớn để
+        lấy hết mọi giá trị phân biệt trong 1 lần (tổng số video_id phân biệt trong kho hiện
+        chỉ vài trăm - N001..N100 x nhiều V, M01..M10 x ~31 video, S01, L21..L30 - không tới
+        100.000), kèm exact=True để đảm bảo kết quả chính xác tuyệt đối (không xấp xỉ).
+        """
+        if not self.client:
+            return []
+        try:
+            result = self.client.facet(
+                collection_name=COLLECTION_NAME,
+                key="video_id",
+                limit=100_000,
+                exact=True,
+            )
+            hits = getattr(result, "hits", None) or []
+            video_ids = {str(hit.value) for hit in hits if getattr(hit, "value", None)}
+            if video_ids:
+                return sorted(video_ids)
+        except Exception as e:
+            logger.warning("Qdrant facet() không dùng được, fallback sang scroll() thủ công: %s", e)
+
+        # Fallback: quét toàn bộ collection, chỉ lấy field 'video_id' (nhẹ hơn lấy cả payload).
+        try:
+            video_ids: set[str] = set()
+            offset = None
+            while True:
+                points, offset = self.client.scroll(
+                    collection_name=COLLECTION_NAME,
+                    with_payload=["video_id"],
+                    with_vectors=False,
+                    limit=5000,
+                    offset=offset,
+                )
+                for p in points:
+                    vid = (p.payload or {}).get("video_id")
+                    if vid:
+                        video_ids.add(str(vid))
+                if not offset or not points:
+                    break
+            return sorted(video_ids)
+        except Exception as e:
+            logger.error("list_video_ids (fallback scroll) thất bại: %s", e)
+            return []
+
     def connect(self):
         """Thiết lập kết nối tới Qdrant client và đảm bảo collection đã được tạo."""
         try:

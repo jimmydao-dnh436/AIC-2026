@@ -126,9 +126,22 @@ def health(
 @inject
 def list_videos(
     mongo_repo: MongoMetadataRepository = Depends(Provide[Container.mongo_repo]),
+    vector_service: VectorSearchService = Depends(Provide[Container.vector_search_service]),
 ) -> dict:
-    """Lấy danh sách tất cả các video_id có trong cơ sở dữ liệu."""
-    video_ids = mongo_repo.list_video_ids()
+    """Lấy danh sách tất cả các video_id có trong cơ sở dữ liệu.
+
+    (2026-09-26) Trước đây chỉ lấy distinct('video_id') từ collection OCR trong MongoDB
+    (mongo_repo.list_video_ids()) - nên video nào chưa được ingest OCR (vd một số video
+    M-collection batch 2) bị vắng mặt khỏi dropdown "Lọc theo Video ID" trên UI dù vẫn tồn
+    tại đầy đủ trong Qdrant. Giờ ưu tiên Qdrant (qdrant_store.list_video_ids(), nguồn đầy đủ
+    mọi collection L25/M/S/N không phụ thuộc tiến độ OCR/ASR); chỉ fallback về Mongo nếu
+    Qdrant lỗi/rỗng để endpoint không bao giờ trả về danh sách trống nếu 1 trong 2 nguồn còn
+    hoạt động.
+    """
+    video_ids = vector_service.qdrant_store.list_video_ids()
+    if not video_ids:
+        logger.warning("qdrant_store.list_video_ids() rỗng/lỗi - fallback sang mongo_repo.list_video_ids()")
+        video_ids = mongo_repo.list_video_ids()
     return {
         "status": "ok",
         "ok": True,

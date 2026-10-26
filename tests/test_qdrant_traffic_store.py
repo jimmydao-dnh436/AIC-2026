@@ -52,6 +52,21 @@ def store():
     return s
 
 
+def test_candidate_constraint_is_pushed_into_qdrant_filter(store):
+    store.structured_filter_search({"det_car_count": (3, None)}, candidate_indices=[10, 20], k=2)
+    conditions = store.client.scroll_calls[-1]["scroll_filter"].must
+    assert any(c.key == "idx" and c.match.any == [10, 20] for c in conditions)
+
+
+def test_asr_join_uses_exact_span_and_video(store):
+    store.client.scroll_return = [_FakePoint({"idx": 10, "video_id": "v1", "frame_id": 0})]
+    docs = store.keyframes_for_asr_span({"video_id": "v1", "frame_start": 0, "frame_end": 60})
+    assert docs[0]["idx"] == 10
+    conditions = store.client.scroll_calls[-1]["scroll_filter"].must
+    assert any(c.key == "frame_id" and c.range.gte == 0 and c.range.lte == 60 for c in conditions)
+    assert any(c.key == "video_id" and c.match.value == "v1" for c in conditions)
+
+
 # ── set_payload_batch ───────────────────────────────────────────────────────────────────────────
 
 def test_set_payload_batch_calls_set_payload_once_per_point_with_its_own_fields(store):

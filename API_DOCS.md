@@ -2,6 +2,10 @@
 
 Tài liệu cung cấp đặc tả kỹ thuật chi tiết cho toàn bộ các API Endpoints của hệ thống Backend AIC-2026.
 
+Cập nhật 25/10/2026: [Cross-temporal routing, các chế độ so sánh và bằng chứng OCR/ASR](docs/cross_temporal/README.md).
+`POST /api/search` nhận thêm `cross_temporal_mode` và `skip_llm`;
+`POST /api/search/resolve` trả kế hoạch phân giải. Bộ lọc traffic hiện là điều kiện bắt buộc trước fusion.
+
 - **Base URL**: `http://localhost:8000`
 - **Content-Type**: `application/json`
 - **Kiến trúc**: FastAPI + Clean Architecture + Dependency Injection + Qdrant (Named Vectors) + MongoDB.

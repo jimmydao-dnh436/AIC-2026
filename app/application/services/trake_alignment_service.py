@@ -27,20 +27,25 @@ from app.infrastructure.embedding.encoders import (
 logger = logging.getLogger(__name__)
 
 
+from collections import deque
+
 # ---------------------------------------------------------------------------
-# dp_align — Viterbi với Ràng Buộc Thời Gian (Temporal Window Constraint)
+# dp_align — DANTE Temporal Event Alignment (Paper §3.5, Eq. 9)
+# DP[i, t] = S[i, t] + max_{\tau < t} (DP[i - 1, \tau] - \lambda(t - \tau))
+# Running prefix-maximum / sliding-window deque reduces complexity to O(NT).
 # ---------------------------------------------------------------------------
 def dp_align(
     sim: np.ndarray,
     timestamps: Optional[list[float]] = None,
     max_adjacent_gap: float = 240.0,
     max_total_span: float = 360.0,
+    lam: float = 0.02 / 60.0,
 ) -> tuple[float, list[int]]:
-    """
-    Thuật toán Viterbi Dynamic Programming với Ràng Buộc Thời Gian (Temporal Window Constraint).
-    Tìm chuỗi khoảnh khắc đơn điệu nghiêm ngặt t_1 < t_2 < ... < t_N
-    thỏa mãn khoảng cách giữa các sự kiện kề nhau <= max_adjacent_gap (mặc định 4 phút)
-    và tổng thời lượng phân cảnh <= max_total_span (mặc định 6 phút).
+    r"""
+    DANTE Temporal Event Alignment (Paper §3.5, Eq. 9):
+        DP[i, t] = S[i, t] + max_{\tau < t} (DP[i - 1, \tau] - \lambda(t - \tau))
+    Sử dụng running prefix-maximum (sliding-window deque khi có ràng buộc thời gian)
+    để giảm độ phức tạp chuyển trạng thái xuống O(NT).
     """
     N, T = sim.shape
     if T < N or T == 0 or N == 0:
@@ -53,32 +58,43 @@ def dp_align(
     dp[0] = sim[0]
 
     for j in range(1, N):
-        for t in range(j, T):
-            best_val = -1e9
+        if use_time_filter:
+            # Monotonic deque duy trì max_{tau < t} (DP[j - 1, tau] + lambda * timestamps[tau])
+            # thỏa mãn timestamps[t] - timestamps[tau] <= max_adjacent_gap.
+            # Lưu (val, tau) với val = DP[j - 1, tau] + lambda * timestamps[tau].
+            window: deque[tuple[float, int]] = deque()
+            for t in range(j, T):
+                tau = t - 1
+                if dp[j - 1, tau] > -1e8:
+                    val = float(dp[j - 1, tau] + lam * timestamps[tau])
+                    while window and window[-1][0] <= val:
+                        window.pop()
+                    window.append((val, tau))
+
+                t_now = timestamps[t]
+                while window and (t_now - timestamps[window[0][1]] > max_adjacent_gap or t_now < timestamps[window[0][1]]):
+                    window.popleft()
+
+                if window:
+                    best_val, best_prev = window[0]
+                    dp[j, t] = sim[j, t] + (best_val - lam * t_now)
+                    back[j, t] = best_prev
+        else:
+            # Running prefix-maximum thuần túy: O(1) per step t -> O(NT) toàn bảng
+            # max_{tau < t} (DP[j - 1, tau] - lambda * (t - tau)) = max_{tau < t} (DP[j - 1, tau] + lambda * tau) - lambda * t
+            max_val = -1e9
             best_prev = -1
-            # Duyệt các bước chuyển t_prev < t
-            for t_prev in range(j - 1, t):
-                if dp[j - 1, t_prev] <= -1e8:
-                    continue
-                if use_time_filter:
-                    gap = timestamps[t] - timestamps[t_prev]
-                    if gap < 0:
-                        continue
-                    if gap > max_adjacent_gap:
-                        continue
-                    # Soft temporal penalty (ưu tiên chuỗi hành động tập trung thời gian)
-                    penalty = 0.02 * (gap / 60.0)
-                    cand_score = dp[j - 1, t_prev] - penalty
-                else:
-                    cand_score = dp[j - 1, t_prev]
+            for t in range(j, T):
+                tau = t - 1
+                if dp[j - 1, tau] > -1e8:
+                    val = float(dp[j - 1, tau] + lam * tau)
+                    if val > max_val:
+                        max_val = val
+                        best_prev = tau
 
-                if cand_score > best_val:
-                    best_val = cand_score
-                    best_prev = t_prev
-
-            if best_prev != -1:
-                dp[j, t] = sim[j, t] + best_val
-                back[j, t] = best_prev
+                if best_prev != -1:
+                    dp[j, t] = sim[j, t] + (max_val - lam * t)
+                    back[j, t] = best_prev
 
     # Tìm điểm kết thúc t_end thỏa mãn max_total_span
     best_total_score = -1e9

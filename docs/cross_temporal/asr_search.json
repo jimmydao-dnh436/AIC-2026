@@ -1,0 +1,29 @@
+{
+  "analyzers": [
+    {
+      "name": "vietnamese_folded",
+      "tokenizer": {
+        "type": "standard"
+      },
+      "tokenFilters": [
+        {
+          "type": "lowercase"
+        },
+        {
+          "type": "asciiFolding",
+          "originalTokens": "include"
+        }
+      ]
+    }
+  ],
+  "mappings": {
+    "dynamic": false,
+    "fields": {
+      "text": {
+        "type": "string",
+        "analyzer": "vietnamese_folded",
+        "searchAnalyzer": "vietnamese_folded"
+      }
+    }
+  }
+}

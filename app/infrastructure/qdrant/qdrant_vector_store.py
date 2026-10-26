@@ -143,7 +143,7 @@ class QdrantVectorStore(VectorStorePort):
     def connect(self):
         """Thiết lập kết nối tới Qdrant client và đảm bảo collection đã được tạo."""
         try:
-            timeout_val = 15.0 if ("localhost" in self.url or "127.0.0.1" in self.url) else 30.0
+            timeout_val = 60.0 if ("localhost" in self.url or "127.0.0.1" in self.url) else 90.0
             self.client = QdrantClient(url=self.url, api_key=self.api_key, timeout=timeout_val, check_compatibility=False)
             self.client.get_collections()
             self._ensure_collection()
@@ -273,12 +273,14 @@ class QdrantVectorStore(VectorStorePort):
         range_filters: dict[str, tuple[Optional[float], Optional[float]]],
         video_id: Optional[str] = None,
         k: int = 100,
+        candidate_indices: Optional[list[int]] = None,
     ) -> list[int]:
-        """Lọc theo điều kiện khoảng số trên payload (vd: det_car_count >= 3, seg_road >= 0.4),
-        trả về danh sách idx khớp - cùng "hợp đồng trả về" (list[int]) với
-        mongo_repo.fuzzy_search(), để HybridSearchService có thể fuse trực tiếp như 1 luồng
-        RRF thứ 4 mà không cần thêm abstraction nào khác."""
-        if not self.client or not range_filters:
+        """Return feasible frame IDs for numeric payload constraints (paper Eq. 7).
+
+        candidate_indices restricts the filter to the retrieved pool. These IDs
+        constrain the visual/OCR/ASR lists; they do not form a fourth rank source.
+        """
+        if not self.client or not range_filters or candidate_indices == []:
             return []
         try:
             conditions = []
@@ -298,6 +300,8 @@ class QdrantVectorStore(VectorStorePort):
                 return []
             if video_id and str(video_id).strip():
                 conditions.append(FieldCondition(key="video_id", match=MatchValue(value=str(video_id).strip())))
+            if candidate_indices is not None:
+                conditions.append(FieldCondition(key="idx", match=MatchAny(any=candidate_indices)))
 
             retrieved, _ = self.client.scroll(
                 collection_name=COLLECTION_NAME,
@@ -309,6 +313,28 @@ class QdrantVectorStore(VectorStorePort):
             return [p.payload["idx"] for p in retrieved if p.payload and isinstance(p.payload.get("idx"), int)]
         except Exception as e:
             logger.warning("structured_filter_search failed: %s", e)
+            return []
+
+    def keyframes_for_asr_span(self, span: dict, limit: int = 100) -> list[dict]:
+        """Join ASR to indexed keyframes even when that video has no OCR records."""
+        if not self.client or not span.get("video_id"):
+            return []
+        conditions = [FieldCondition(key="video_id", match=MatchValue(value=str(span["video_id"])))]
+        if span.get("frame_start") is not None and span.get("frame_end") is not None:
+            field, lo, hi = "frame_id", span["frame_start"], span["frame_end"]
+        elif span.get("t_start") is not None and span.get("t_end") is not None:
+            field, lo, hi = "frame_stamp", span["t_start"], span["t_end"]
+        else:
+            return []
+        conditions.append(FieldCondition(key=field, range=Range(gte=float(lo), lte=float(hi))))
+        try:
+            points, _ = self.client.scroll(
+                collection_name=COLLECTION_NAME, scroll_filter=Filter(must=conditions),
+                with_payload=True, with_vectors=False, limit=limit,
+            )
+            return [dict(p.payload) for p in points if p.payload and p.payload.get("idx") is not None]
+        except Exception as exc:
+            logger.warning("ASR keyframe mapping unavailable: %s", type(exc).__name__)
             return []
 
     def upsert_point(self, idx: int, vector: list[float], payload: Optional[dict[str, Any]] = None) -> bool:

@@ -48,6 +48,8 @@ export default function YoutubePlayer({
   frame_stamp = null,
   ocr_text = '',
   asr_text = '',
+  ocr_evidence = null,
+  asr_evidence = null,
   answer = '',
   originalSubmissionCode = '',
   trakeEvents = [],
@@ -330,6 +332,26 @@ export default function YoutubePlayer({
               </button>
             </div>
           </div>
+
+          {/* Hiển thị định danh lịch sử / tên tỉnh thành cũ nếu có */}
+          {(ocr_evidence || asr_evidence) && (
+            <div style={{ background: '#fffbe6', borderRadius: '6px', padding: '6px 12px', fontSize: '12px', border: '1.5px solid #ffe58f', color: '#ad6800', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+              <span style={{ fontWeight: 'bold' }}>🏛️ Khớp định danh lịch sử / di tích đổi tên:</span>
+              <span style={{ background: '#faad14', color: '#fff', padding: '2px 8px', borderRadius: '4px', fontWeight: 'bold', fontSize: '12px' }}>
+                {ocr_evidence?.designation || asr_evidence?.designation}
+              </span>
+              {ocr_evidence && (
+                <span style={{ fontSize: '11.5px', color: '#595959' }}>
+                  [OCR match: {((ocr_evidence.match_score || ocr_evidence.confidence || 1) * 100).toFixed(0)}%]
+                </span>
+              )}
+              {asr_evidence && (
+                <span style={{ fontSize: '11.5px', color: '#595959' }}>
+                  [ASR match: {((asr_evidence.match_score || asr_evidence.confidence || 1) * 100).toFixed(0)}%]
+                </span>
+              )}
+            </div>
+          )}
 
           {/* Dòng hiển thị nhanh OCR & ASR nếu có */}
           {(ocr_text || asr_text) && (

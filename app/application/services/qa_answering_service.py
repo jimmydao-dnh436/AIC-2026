@@ -105,6 +105,13 @@ class QAAnsweringService:
         model_name: str = "jina",
         top_k: int = 50,
         exclude_indices: Optional[set[int]] = None,
+        cross_temporal_mode: str = "entity_routing",
+        custom_resolution: Optional[dict[str, Any]] = None,
+        skip_llm: bool = True,
+        llm_provider: Optional[str] = None,
+        llm_model: Optional[str] = None,
+        llm_api_key: Optional[str] = None,
+        llm_base_url: Optional[str] = None,
     ) -> dict[str, Any]:
         """
         Truy xuất Top-K khung hình ứng viên bằng chứng cho bài toán Video QA:
@@ -128,7 +135,7 @@ class QAAnsweringService:
 
         clean_visual = self._clean_question_for_visual(clean_q) if clean_q else None
 
-        # 1. Truy xuất đa phương thức qua HybridSearchService (Tốc độ < 0.05s) với task_mode="qa"
+        # 1. Truy xuất đa phương thức qua HybridSearchService với task_mode="qa"
         # Lấy dôi dư ứng viên để sau khi deduplicate các frame thuộc cùng đoạn ASR vẫn bảo đảm đủ top_k
         fetch_k = max(int(top_k) * 3, 100)
         candidate_docs = self.hybrid_service.search(
@@ -139,13 +146,20 @@ class QAAnsweringService:
             model_name=model_name,
             k=fetch_k,
             augment=False,
-            skip_llm=True,
+            skip_llm=skip_llm,
             exclude_indices=exclude_indices,
             task_mode="qa",
+            cross_temporal_mode=cross_temporal_mode,
+            custom_resolution=custom_resolution,
+            llm_provider=llm_provider,
+            llm_model=llm_model,
+            llm_api_key=llm_api_key,
+            llm_base_url=llm_base_url,
         )
 
         if not candidate_docs:
             return {
+                "cross_temporal_resolution": self.hybrid_service.last_resolution,
                 "ok": False,
                 "error": "Không tìm thấy khung hình phù hợp trong cơ sở dữ liệu video",
                 "question": clean_q,
@@ -333,6 +347,7 @@ class QAAnsweringService:
             "question": clean_q,
             "evidence_frame": evidence_frame,
             "candidate_frames": candidate_docs,
+            "cross_temporal_resolution": self.hybrid_service.last_resolution,
             "results": candidate_docs,
             "top_k": len(candidate_docs),
         }

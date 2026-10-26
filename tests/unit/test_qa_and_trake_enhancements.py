@@ -16,6 +16,7 @@ def test_qa_evidence_frame_retrieval_pure_vector():
     mock_ocr = MagicMock()
     mock_asr = MagicMock()
     mock_hybrid = MagicMock()
+    mock_hybrid.last_resolution = {"visual_context": "con mèo màu vàng", "historical_entities": []}
     mock_hybrid.search.return_value = [
         {"idx": 101, "video_id": "L21_V001", "frame_id": 500, "score": 0.95}
     ]
@@ -35,6 +36,7 @@ def test_qa_evidence_frame_retrieval_pure_vector():
     )
 
     assert result["ok"] is True
+    assert result["cross_temporal_resolution"] == mock_hybrid.last_resolution
     assert result["question"] == "Đoạn clip có con mèo màu vàng"
     assert len(result["candidate_frames"]) == 1
     assert result["candidate_frames"][0]["video_id"] == "L21_V001"
@@ -43,7 +45,9 @@ def test_qa_evidence_frame_retrieval_pure_vector():
     mock_hybrid.search.assert_called_once()
 
 
-def test_trake_event_span_keyframes_margin():
+def test_trake_event_span_keyframes_margin(monkeypatch):
+    # Span selection uses stored timestamps and must not load a real embedding model.
+    monkeypatch.setattr("app.application.services.trake_alignment_service.get_encoder", lambda _: MagicMock())
     mock_qdrant = MagicMock()
     mock_mongo = MagicMock()
 
@@ -192,5 +196,47 @@ def test_qa_asr_segment_deduplication_single_first_frame():
     # Tổng số frame sau deduplicate phải là 1 (từ L01) + 2 (từ L02, L03) = 3 frames
     assert len(candidate_frames) == 3
     assert [f["video_id"] for f in candidate_frames] == ["L01_V001", "L02_V005", "L03_V009"]
+
+
+def test_dante_dp_align_monotonicity_and_recurrence():
+    from app.application.services.trake_alignment_service import dp_align
+
+    # 3 events, 5 frames
+    sim = np.array([
+        [0.9, 0.2, 0.1, 0.1, 0.1],
+        [0.1, 0.8, 0.3, 0.2, 0.1],
+        [0.1, 0.1, 0.2, 0.9, 0.1],
+    ], dtype=np.float32)
+
+    score, path = dp_align(sim)
+    assert len(path) == 3
+    assert path[0] < path[1] < path[2]
+    assert path == [0, 1, 3]
+    assert score > 0
+
+
+def test_dante_dp_align_with_timestamps_and_gap():
+    from app.application.services.trake_alignment_service import dp_align
+
+    sim = np.array([
+        [0.8, 0.1, 0.1],
+        [0.1, 0.8, 0.9],
+    ], dtype=np.float32)
+
+    # Frame 0 at 0s, Frame 1 at 100s, Frame 2 at 400s
+    # Max adjacent gap = 240s -> gap between 0 and 1 is 100s (<= 240s, valid)
+    # Gap between 0 and 2 is 400s (> 240s, invalid for jump directly from 0 to 2)
+    timestamps = [0.0, 100.0, 400.0]
+    score, path = dp_align(sim, timestamps=timestamps, max_adjacent_gap=240.0)
+    assert path == [0, 1]
+
+
+def test_dante_dp_align_empty_or_insufficient_frames():
+    from app.application.services.trake_alignment_service import dp_align
+
+    sim_empty = np.zeros((3, 2), dtype=np.float32)
+    score, path = dp_align(sim_empty)
+    assert score <= -1e8
+    assert path == []
 
 

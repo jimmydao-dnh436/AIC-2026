@@ -2,7 +2,7 @@ import asyncio
 import logging
 import re
 from typing import Any, Optional
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Request, HTTPException
 from dependency_injector.wiring import Provide, inject
 
 from app.container import Container
@@ -12,6 +12,8 @@ from app.application.services.ocr_search_service import OCRSearchService
 from app.application.services.asr_search_service import ASRSearchService
 from app.application.services.similar_search_service import SimilarSearchService
 from app.application.services.hybrid_search_service import HybridSearchService
+from app.application.services.cross_temporal_service import resolve_cross_temporal_query
+from app.application.services.province_expansion_service import resolve_province_query
 from app.application.services.reranking_service import RerankingService
 from app.application.services.qa_answering_service import QAAnsweringService
 from app.application.services.trake_alignment_service import TRAKEAlignmentService
@@ -151,6 +153,25 @@ def list_videos(
     }
 
 
+@router.post("/search/resolve", tags=["search"])
+@router.post("/api/search/resolve", tags=["search"])
+async def resolve_search_query(request: Request) -> dict:
+    """Inspect the query plan without loading an encoder or querying a database."""
+    data = await request.json() or {}
+    query = data.get("query_text", "") or data.get("query", "")
+    if not isinstance(query, str):
+        raise HTTPException(422, "query_text must be a string")
+    resolver = resolve_province_query if data.get('cross_temporal_mode', 'province_expansion') == 'province_expansion' else resolve_cross_temporal_query
+    return resolver(
+        query,
+        use_llm=not data.get("skip_llm", False),
+        provider=data.get("llm_provider", "gemini"),
+        model=data.get("llm_model"),
+        api_key=data.get("llm_api_key"),
+        base_url=data.get("llm_base_url"),
+    )
+
+
 @router.post("/search", tags=["search"])
 @router.post("/api/search", tags=["search"])
 @inject
@@ -167,6 +188,9 @@ async def search_main(
     data = await request.json() or {}
 
     mode = data.get("mode", "text")
+    cross_temporal_mode = data.get("cross_temporal_mode", "province_expansion")
+    if cross_temporal_mode not in {"original", "global_expansion", "entity_routing", "province_expansion"}:
+        raise HTTPException(422, "Invalid cross_temporal_mode")
     task_type_str = data.get("task_type", "kis").lower()
 
     try:
@@ -181,14 +205,19 @@ async def search_main(
     asr_query = data.get("asr_query") or data.get("audio_query") or data.get("asr_text") or (query_text if mode == "asr" else None)
     similar_id = data.get("similar_to_point_id") or data.get("similar_point_id") or data.get("point_id")
     traffic_filter = _resolve_traffic_filter(data.get("traffic_filter"))
+    # Explicit OCR/ASR modes still need the shared pipeline when constraints exist.
+    if mode in {"ocr", "asr"} and (traffic_filter or data.get("objects") or data.get("object_filter") or data.get("detection")):
+        query_text = None
+        mode = "hybrid"
 
     # Tự động nhận diện search riêng bằng OCR hoặc ASR khi người dùng chỉ nhập 1 nguồn duy nhất.
     # Không tự chuyển sang mode "ocr"/"asr" thuần nếu có traffic_filter - 2 mode đó KHÔNG hỗ trợ
-    # lọc traffic (chỉ hybrid_service.search() mới có luồng thứ 4 xử lý traffic_filter).
+    # lọc traffic (hybrid_service.search() áp dụng ràng buộc trước fusion).
     if mode in ["text", "hybrid", None, ""]:
-        if ocr_query and not query_text and not asr_query and not traffic_filter:
+        has_constraints = traffic_filter or data.get("objects") or data.get("object_filter") or data.get("detection")
+        if ocr_query and not query_text and not asr_query and not has_constraints:
             mode = "ocr"
-        elif asr_query and not query_text and not ocr_query and not traffic_filter:
+        elif asr_query and not query_text and not ocr_query and not has_constraints:
             mode = "asr"
 
     video_id = data.get("video_id_filter") or data.get("video_id") or data.get("L")
@@ -254,6 +283,13 @@ async def search_main(
             exclude_indices=exclude_indices if exclude_indices else None,
             traffic_filter=traffic_filter,
             task_mode=task_type_str,
+            skip_llm=bool(data.get("skip_llm", False)),
+            cross_temporal_mode=cross_temporal_mode,
+            custom_resolution=data.get("custom_resolution", data.get("cross_temporal_plan")),
+            llm_provider=data.get("llm_provider"),
+            llm_model=data.get("llm_model"),
+            llm_api_key=data.get("llm_api_key"),
+            llm_base_url=data.get("llm_base_url"),
         )
 
     # Bổ sung siêu dữ liệu (path, video_url, fps, frame_stamp) từ Qdrant nếu kết quả đến từ Mongo (ocr, asr, similar)
@@ -270,18 +306,22 @@ async def search_main(
 
     ranked_docs = reranking_service.rerank_docs(docs, task_type=task_type)
     results = [_normalize_doc(d, idx_rank=i+1) for i, d in enumerate(ranked_docs[:k])]
+    resolution_plan = getattr(hybrid_service, "last_resolution", None) if mode in {"text", "hybrid"} else None
 
     return {
         "ok": True,
         "count": len(results),
         "total": len(results),
-        "data": {"results": results},
+        "data": {"results": results, "cross_temporal_resolution": resolution_plan},
         "results": results,
+        "cross_temporal_resolution": resolution_plan,
         "query_info": {
             "mode": mode,
             "task_type": task_type,
             "top_k": k,
             "excluded_count": len(exclude_indices),
+            "cross_temporal_mode": cross_temporal_mode,
+            "cross_temporal_resolution": resolution_plan,
         }
     }
 
@@ -298,7 +338,9 @@ async def search_v1_text(
         query1=data.get("query_text"),
         video_id=data.get("video_id_filter"),
         k=int(data.get("top_k", 100)),
-        model_name=data.get("model", "jina")
+        model_name=data.get("model", "jina"),
+        skip_llm=bool(data.get("skip_llm", False)),
+        cross_temporal_mode=data.get("cross_temporal_mode", "province_expansion"),
     )
     results = [_normalize_doc(d, i+1) for i, d in enumerate(docs)]
     return {"ok": True, "count": len(results), "results": results}
@@ -388,6 +430,13 @@ async def qa_answer(
         model_name=model_name,
         top_k=top_k,
         exclude_indices=exclude_indices_qa if exclude_indices_qa else None,
+        cross_temporal_mode=data.get("cross_temporal_mode", "province_expansion"),
+        custom_resolution=data.get("custom_resolution", data.get("cross_temporal_plan")),
+        skip_llm=bool(data.get("skip_llm", False)),
+        llm_provider=data.get("llm_provider"),
+        llm_model=data.get("llm_model"),
+        llm_api_key=data.get("llm_api_key"),
+        llm_base_url=data.get("llm_base_url"),
     )
 
     candidates = result.get("candidate_frames", [])
@@ -505,7 +554,7 @@ def _normalize_doc(d: dict[str, Any], idx_rank: int = 1) -> dict[str, Any]:
     """Chuẩn hóa dữ liệu trả về theo đúng định dạng khung hình hiển thị trên giao diện web."""
     idx = d.get("idx", 0)
     video_id = str(d.get("video_id") or d.get("L") or "")
-    frame_id = int(d.get("frame_id") or idx)
+    frame_id = int(d["frame_id"]) if d.get("frame_id") is not None else int(idx)
     frame_stamp = d.get("frame_stamp")
 
     objs = d.get("objects") or []
@@ -539,6 +588,8 @@ def _normalize_doc(d: dict[str, Any], idx_rank: int = 1) -> dict[str, Any]:
         "score": score,
         "video_id": video_id,
         "frame_id": frame_id,
+        "ocr_evidence": d.get("ocr_evidence"),
+        "asr_evidence": d.get("asr_evidence"),
         "payload": {
             "video_id": video_id,
             "frame_id": frame_id,
@@ -546,6 +597,9 @@ def _normalize_doc(d: dict[str, Any], idx_rank: int = 1) -> dict[str, Any]:
             "colors": colors,
             "ocr_text": d.get("ocr_text") or d.get("text") or "",
             "asr_text": d.get("asr_text") or "",
+            "ocr_evidence": d.get("ocr_evidence"),
+            "asr_evidence": d.get("asr_evidence"),
+            "asr_span": d.get("asr_span"),
             "text_description": d.get("text_description") or "",
             "video_url": d.get("video_url") or "",
             "frame_stamp": frame_stamp,
@@ -561,6 +615,6 @@ def _normalize_doc(d: dict[str, Any], idx_rank: int = 1) -> dict[str, Any]:
 # theo yêu cầu người dùng - payload Qdrant hiện tại (chỉ đếm số lượng + 2 tỉ lệ segmentation +
 # mật độ) không đủ thông tin (vị trí trái/phải, màu sắc...) để làm 1 tab duyệt/khám phá độc lập
 # có ý nghĩa, và MongoDB 'traffic_detections' (nơi lưu chi tiết bbox/time-series) hiện chưa được
-# nạp đầy đủ. `traffic_filter` vẫn được GIỮ NGUYÊN như 1 tín hiệu rerank thứ 4 trong luồng KIS/QA
+# nạp đầy đủ. `traffic_filter` là ràng buộc bắt buộc trước fusion trong luồng KIS/QA
 # chính (xem search_main() ở trên + HybridSearchService.search()) - chỉ bỏ phần tách tab riêng.
 # ─────────────────────────────────────────────────────────────────────────────

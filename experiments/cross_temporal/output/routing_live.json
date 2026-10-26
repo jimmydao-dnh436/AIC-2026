@@ -1,0 +1,1729 @@
+{
+  "scope": "Routing and lexical matches only; no verified event relevance or live visual inference",
+  "results": [
+    {
+      "query_id": "Q01",
+      "query": "Tìm phóng sự quay các nghệ nhân Chăm tại một làng gốm ở phía nam tỉnh Khánh Hòa hiện nay, cảnh người thợ tạo hình bình và nồi đất bằng tay, xoay quanh khối đất rồi nung gốm ngoài trời.",
+      "visual_context": "Tìm phóng sự quay các nghệ nhân Chăm tại một làng gốm ở phía nam tỉnh , cảnh người thợ tạo hình bình và nồi đất bằng tay, xoay quanh khối đất rồi nung gốm ngoài trời",
+      "historical_entities": [
+        {
+          "designation": "Ninh Thuận",
+          "confidence": 0.85,
+          "source_entity": "Khánh Hòa",
+          "relation_type": "merged-into"
+        }
+      ],
+      "lexical_hits_only": {
+        "Ninh Thuận": {
+          "ocr": [
+            {
+              "idx": 5668,
+              "video_id": "L21_V008",
+              "frame_id": 16463,
+              "lexical_score": 1.0,
+              "ocr_text": "TVQ | 06:43:06 | HD | NINH THUẬN: CHÌM TÀU CA | giây | 9 NGƯ DÂN MAY MÂN ĐƯỢC CỨU SỐNG"
+            },
+            {
+              "idx": 5669,
+              "video_id": "L21_V008",
+              "frame_id": 16532,
+              "lexical_score": 1.0,
+              "ocr_text": "H | TVQ | 06:43:09 | HD | NINH THUẬN: CHÌM TÀU CA | giây | 9 NGƯ DÂN MAY MẪN ĐƯỢC CỨU SỐNG"
+            },
+            {
+              "idx": 5670,
+              "video_id": "L21_V008",
+              "frame_id": 16533,
+              "lexical_score": 1.0,
+              "ocr_text": "H | Trập | HD | 06:43:09 | NINH THUẬN: CHÌM TÀU CA | giây | 9 NGƯ DÂN MAY MẦN ĐƯỢC CỨU SỐNG"
+            },
+            {
+              "idx": 5671,
+              "video_id": "L21_V008",
+              "frame_id": 16575,
+              "lexical_score": 1.0,
+              "ocr_text": "HIVE | 06:43:11 | HD | NINH THUẬN: CHÌM TÀU CA, | giây | 9 NGƯ DÂN MAY MẮN ĐƯỢC CỨU SỐNG"
+            },
+            {
+              "idx": 12195,
+              "video_id": "L21_V015",
+              "frame_id": 17134,
+              "lexical_score": 1.0,
+              "ocr_text": "BH | ngay | VW | NGHĨA | phúc | 2024 | CHỦ | Hanh | năm | HIVQ | HỌI | 0 | 08 | 06:41:26 | HD | Ner | N | ys | ACANAS | TINH HÀNG | Nà | ón | SAVY | Cay | whalmy | PHÓ | ABCSKY | GIANG | ĐIỀU | quan | Awine | Quyền | Can | THỦ | TRA | Lệnh | Can | INSY | iu | định 2 | YA | chiếm 6 | A BATY | CASES | TRƯỞNG | CỘNG Y | điều | Khôi | amont | B | doav | 36 | trans | bm | HÒAY | 1 | ACANA | W9 | Hậu | Cw | 01 | Lami | VX | N | can | isme | COQUAN | KNY | ĐỀ | năm | lan | W3,V | WY | 3 | Xm | Vào | gam | quy | Giang. | A tình Y | V9 | 2024 | K | Km | TẠM | định v | AWNZY | Tw | - CÀNH T | Minhee | ngày | Hầu | B | Na | AVIN | 8 | shời | RNY | Quyền | Mv | N7 | năm 1 | 15 | GIAM | ASATI | Ntix | IQĐ-CSKT | Khoản | - Ghang ở | Thang | BY | V965 | tháng | LỆNH | ADAY | 1 | pluật\" | ĐIỀU | Điều | Dany | Vix | ngày | với | Tố | Nhang, | AVEY | 174 | Lê | TRAM | 11 | thuying | sungy | Goi | N2V | ngày | Bộ | Thị | Kinho | tháng | ghình c | Atinh.V | 199 | pluật Y | ngày | Kime | 3 | NV | Cs | sự, | S thang y | Hình | năm | Quyên | Linh | NT | tháng | sự; | 2024 | Vay | Nam | Von | 0 | 08 | Ninh | Thuận.V | 213 | Yary | năm | 2 | Cavy | NA | 2024 | Juyiny | Và | Nen | Bno | Xx | CSQL"
+            }
+          ],
+          "asr": [
+            {
+              "idx": 5440,
+              "video_id": "L21_V008",
+              "frame_id": 9205,
+              "lexical_score": 1.0,
+              "ocr_text": "HIVE | 06:36:09 | HD",
+              "asr_text": "núi chúa thuộc khu dự trữ sinh quyển thế giới núi chúa tỉnh ninh thuận là một trong những điểm đến hấp dẫn của việt nam không chỉ bởi vẻ đẹp hoang sơ mà còn bởi sự đa dạng sinh học phong phú đặc biệt là quần thể rùa biển quý hiếm và việc bảo tồn rùa biển tại đây đang được triển khai một cách khoa học và bài bản tham gia chương trình ẵm rùa con ra biển lớn.",
+              "asr_span": {
+                "video_id": "L21_V008",
+                "frame_start": 9025,
+                "frame_end": 9525,
+                "t_start": 361.0,
+                "t_end": 381.0
+              }
+            },
+            {
+              "idx": 5441,
+              "video_id": "L21_V008",
+              "frame_id": 9438,
+              "lexical_score": 1.0,
+              "ocr_text": "H | 179 | 06:36:19 | HD",
+              "asr_text": "núi chúa thuộc khu dự trữ sinh quyển thế giới núi chúa tỉnh ninh thuận là một trong những điểm đến hấp dẫn của việt nam không chỉ bởi vẻ đẹp hoang sơ mà còn bởi sự đa dạng sinh học phong phú đặc biệt là quần thể rùa biển quý hiếm và việc bảo tồn rùa biển tại đây đang được triển khai một cách khoa học và bài bản tham gia chương trình ẵm rùa con ra biển lớn.",
+              "asr_span": {
+                "video_id": "L21_V008",
+                "frame_start": 9025,
+                "frame_end": 9525,
+                "t_start": 361.0,
+                "t_end": 381.0
+              }
+            },
+            {
+              "idx": 5442,
+              "video_id": "L21_V008",
+              "frame_id": 9439,
+              "lexical_score": 1.0,
+              "ocr_text": "HIV | HD | 06:36:19",
+              "asr_text": "núi chúa thuộc khu dự trữ sinh quyển thế giới núi chúa tỉnh ninh thuận là một trong những điểm đến hấp dẫn của việt nam không chỉ bởi vẻ đẹp hoang sơ mà còn bởi sự đa dạng sinh học phong phú đặc biệt là quần thể rùa biển quý hiếm và việc bảo tồn rùa biển tại đây đang được triển khai một cách khoa học và bài bản tham gia chương trình ẵm rùa con ra biển lớn.",
+              "asr_span": {
+                "video_id": "L21_V008",
+                "frame_start": 9025,
+                "frame_end": 9525,
+                "t_start": 361.0,
+                "t_end": 381.0
+              }
+            },
+            {
+              "idx": 5443,
+              "video_id": "L21_V008",
+              "frame_id": 9462,
+              "lexical_score": 1.0,
+              "ocr_text": "HIV | 06:36:20 | HD",
+              "asr_text": "núi chúa thuộc khu dự trữ sinh quyển thế giới núi chúa tỉnh ninh thuận là một trong những điểm đến hấp dẫn của việt nam không chỉ bởi vẻ đẹp hoang sơ mà còn bởi sự đa dạng sinh học phong phú đặc biệt là quần thể rùa biển quý hiếm và việc bảo tồn rùa biển tại đây đang được triển khai một cách khoa học và bài bản tham gia chương trình ẵm rùa con ra biển lớn.",
+              "asr_span": {
+                "video_id": "L21_V008",
+                "frame_start": 9025,
+                "frame_end": 9525,
+                "t_start": 361.0,
+                "t_end": 381.0
+              }
+            },
+            {
+              "idx": 5444,
+              "video_id": "L21_V008",
+              "frame_id": 9486,
+              "lexical_score": 1.0,
+              "ocr_text": "HTV | 06:36:21 | HD",
+              "asr_text": "núi chúa thuộc khu dự trữ sinh quyển thế giới núi chúa tỉnh ninh thuận là một trong những điểm đến hấp dẫn của việt nam không chỉ bởi vẻ đẹp hoang sơ mà còn bởi sự đa dạng sinh học phong phú đặc biệt là quần thể rùa biển quý hiếm và việc bảo tồn rùa biển tại đây đang được triển khai một cách khoa học và bài bản tham gia chương trình ẵm rùa con ra biển lớn.",
+              "asr_span": {
+                "video_id": "L21_V008",
+                "frame_start": 9025,
+                "frame_end": 9525,
+                "t_start": 361.0,
+                "t_end": 381.0
+              }
+            }
+          ]
+        }
+      },
+      "seconds": 14.526
+    },
+    {
+      "query_id": "Q02",
+      "query": "Tìm phóng sự thời sự về công tác chuẩn bị xây dựng nhà máy điện hạt nhân tại khu vực duyên hải phía nam tỉnh Khánh Hòa hiện nay, tập trung vào địa điểm dự kiến xây dựng và hoạt động khảo sát, quy hoạch.",
+      "visual_context": "Tìm phóng sự thời sự về công tác chuẩn bị xây dựng nhà máy điện hạt nhân tại khu vực duyên hải phía nam tỉnh , tập trung vào địa điểm dự kiến xây dựng và hoạt động khảo sát, quy hoạch",
+      "historical_entities": [
+        {
+          "designation": "Ninh Thuận",
+          "confidence": 0.85,
+          "source_entity": "Khánh Hòa",
+          "relation_type": "merged-into"
+        }
+      ],
+      "lexical_hits_only": {
+        "Ninh Thuận": {
+          "ocr": [
+            {
+              "idx": 5668,
+              "video_id": "L21_V008",
+              "frame_id": 16463,
+              "lexical_score": 1.0,
+              "ocr_text": "TVQ | 06:43:06 | HD | NINH THUẬN: CHÌM TÀU CA | giây | 9 NGƯ DÂN MAY MÂN ĐƯỢC CỨU SỐNG"
+            },
+            {
+              "idx": 5669,
+              "video_id": "L21_V008",
+              "frame_id": 16532,
+              "lexical_score": 1.0,
+              "ocr_text": "H | TVQ | 06:43:09 | HD | NINH THUẬN: CHÌM TÀU CA | giây | 9 NGƯ DÂN MAY MẪN ĐƯỢC CỨU SỐNG"
+            },
+            {
+              "idx": 5670,
+              "video_id": "L21_V008",
+              "frame_id": 16533,
+              "lexical_score": 1.0,
+              "ocr_text": "H | Trập | HD | 06:43:09 | NINH THUẬN: CHÌM TÀU CA | giây | 9 NGƯ DÂN MAY MẦN ĐƯỢC CỨU SỐNG"
+            },
+            {
+              "idx": 5671,
+              "video_id": "L21_V008",
+              "frame_id": 16575,
+              "lexical_score": 1.0,
+              "ocr_text": "HIVE | 06:43:11 | HD | NINH THUẬN: CHÌM TÀU CA, | giây | 9 NGƯ DÂN MAY MẮN ĐƯỢC CỨU SỐNG"
+            },
+            {
+              "idx": 12195,
+              "video_id": "L21_V015",
+              "frame_id": 17134,
+              "lexical_score": 1.0,
+              "ocr_text": "BH | ngay | VW | NGHĨA | phúc | 2024 | CHỦ | Hanh | năm | HIVQ | HỌI | 0 | 08 | 06:41:26 | HD | Ner | N | ys | ACANAS | TINH HÀNG | Nà | ón | SAVY | Cay | whalmy | PHÓ | ABCSKY | GIANG | ĐIỀU | quan | Awine | Quyền | Can | THỦ | TRA | Lệnh | Can | INSY | iu | định 2 | YA | chiếm 6 | A BATY | CASES | TRƯỞNG | CỘNG Y | điều | Khôi | amont | B | doav | 36 | trans | bm | HÒAY | 1 | ACANA | W9 | Hậu | Cw | 01 | Lami | VX | N | can | isme | COQUAN | KNY | ĐỀ | năm | lan | W3,V | WY | 3 | Xm | Vào | gam | quy | Giang. | A tình Y | V9 | 2024 | K | Km | TẠM | định v | AWNZY | Tw | - CÀNH T | Minhee | ngày | Hầu | B | Na | AVIN | 8 | shời | RNY | Quyền | Mv | N7 | năm 1 | 15 | GIAM | ASATI | Ntix | IQĐ-CSKT | Khoản | - Ghang ở | Thang | BY | V965 | tháng | LỆNH | ADAY | 1 | pluật\" | ĐIỀU | Điều | Dany | Vix | ngày | với | Tố | Nhang, | AVEY | 174 | Lê | TRAM | 11 | thuying | sungy | Goi | N2V | ngày | Bộ | Thị | Kinho | tháng | ghình c | Atinh.V | 199 | pluật Y | ngày | Kime | 3 | NV | Cs | sự, | S thang y | Hình | năm | Quyên | Linh | NT | tháng | sự; | 2024 | Vay | Nam | Von | 0 | 08 | Ninh | Thuận.V | 213 | Yary | năm | 2 | Cavy | NA | 2024 | Juyiny | Và | Nen | Bno | Xx | CSQL"
+            }
+          ],
+          "asr": [
+            {
+              "idx": 5440,
+              "video_id": "L21_V008",
+              "frame_id": 9205,
+              "lexical_score": 1.0,
+              "ocr_text": "HIVE | 06:36:09 | HD",
+              "asr_text": "núi chúa thuộc khu dự trữ sinh quyển thế giới núi chúa tỉnh ninh thuận là một trong những điểm đến hấp dẫn của việt nam không chỉ bởi vẻ đẹp hoang sơ mà còn bởi sự đa dạng sinh học phong phú đặc biệt là quần thể rùa biển quý hiếm và việc bảo tồn rùa biển tại đây đang được triển khai một cách khoa học và bài bản tham gia chương trình ẵm rùa con ra biển lớn.",
+              "asr_span": {
+                "video_id": "L21_V008",
+                "frame_start": 9025,
+                "frame_end": 9525,
+                "t_start": 361.0,
+                "t_end": 381.0
+              }
+            },
+            {
+              "idx": 5441,
+              "video_id": "L21_V008",
+              "frame_id": 9438,
+              "lexical_score": 1.0,
+              "ocr_text": "H | 179 | 06:36:19 | HD",
+              "asr_text": "núi chúa thuộc khu dự trữ sinh quyển thế giới núi chúa tỉnh ninh thuận là một trong những điểm đến hấp dẫn của việt nam không chỉ bởi vẻ đẹp hoang sơ mà còn bởi sự đa dạng sinh học phong phú đặc biệt là quần thể rùa biển quý hiếm và việc bảo tồn rùa biển tại đây đang được triển khai một cách khoa học và bài bản tham gia chương trình ẵm rùa con ra biển lớn.",
+              "asr_span": {
+                "video_id": "L21_V008",
+                "frame_start": 9025,
+                "frame_end": 9525,
+                "t_start": 361.0,
+                "t_end": 381.0
+              }
+            },
+            {
+              "idx": 5442,
+              "video_id": "L21_V008",
+              "frame_id": 9439,
+              "lexical_score": 1.0,
+              "ocr_text": "HIV | HD | 06:36:19",
+              "asr_text": "núi chúa thuộc khu dự trữ sinh quyển thế giới núi chúa tỉnh ninh thuận là một trong những điểm đến hấp dẫn của việt nam không chỉ bởi vẻ đẹp hoang sơ mà còn bởi sự đa dạng sinh học phong phú đặc biệt là quần thể rùa biển quý hiếm và việc bảo tồn rùa biển tại đây đang được triển khai một cách khoa học và bài bản tham gia chương trình ẵm rùa con ra biển lớn.",
+              "asr_span": {
+                "video_id": "L21_V008",
+                "frame_start": 9025,
+                "frame_end": 9525,
+                "t_start": 361.0,
+                "t_end": 381.0
+              }
+            },
+            {
+              "idx": 5443,
+              "video_id": "L21_V008",
+              "frame_id": 9462,
+              "lexical_score": 1.0,
+              "ocr_text": "HIV | 06:36:20 | HD",
+              "asr_text": "núi chúa thuộc khu dự trữ sinh quyển thế giới núi chúa tỉnh ninh thuận là một trong những điểm đến hấp dẫn của việt nam không chỉ bởi vẻ đẹp hoang sơ mà còn bởi sự đa dạng sinh học phong phú đặc biệt là quần thể rùa biển quý hiếm và việc bảo tồn rùa biển tại đây đang được triển khai một cách khoa học và bài bản tham gia chương trình ẵm rùa con ra biển lớn.",
+              "asr_span": {
+                "video_id": "L21_V008",
+                "frame_start": 9025,
+                "frame_end": 9525,
+                "t_start": 361.0,
+                "t_end": 381.0
+              }
+            },
+            {
+              "idx": 5444,
+              "video_id": "L21_V008",
+              "frame_id": 9486,
+              "lexical_score": 1.0,
+              "ocr_text": "HTV | 06:36:21 | HD",
+              "asr_text": "núi chúa thuộc khu dự trữ sinh quyển thế giới núi chúa tỉnh ninh thuận là một trong những điểm đến hấp dẫn của việt nam không chỉ bởi vẻ đẹp hoang sơ mà còn bởi sự đa dạng sinh học phong phú đặc biệt là quần thể rùa biển quý hiếm và việc bảo tồn rùa biển tại đây đang được triển khai một cách khoa học và bài bản tham gia chương trình ẵm rùa con ra biển lớn.",
+              "asr_span": {
+                "video_id": "L21_V008",
+                "frame_start": 9025,
+                "frame_end": 9525,
+                "t_start": 361.0,
+                "t_end": 381.0
+              }
+            }
+          ]
+        }
+      },
+      "seconds": 13.476
+    },
+    {
+      "query_id": "Q03",
+      "query": "Tìm vlog đi dọc bờ biển có các khối đá bazan nhiều cạnh xếp sát nhau như tổ ong, người dẫn ghé một điểm bán hải sản và trải nghiệm bắt hoặc mua ghẹ gần thắng cảnh ven biển thuộc tỉnh Đắk Lắk hiện nay.",
+      "visual_context": "Tìm vlog đi dọc bờ biển có các khối đá bazan nhiều cạnh xếp sát nhau như tổ ong, người dẫn ghé một điểm bán hải sản và trải nghiệm bắt hoặc mua ghẹ gần thắng cảnh ven biển thuộc tỉnh",
+      "historical_entities": [
+        {
+          "designation": "Phú Yên",
+          "confidence": 0.85,
+          "source_entity": "Đắk Lắk",
+          "relation_type": "merged-into"
+        }
+      ],
+      "lexical_hits_only": {
+        "Phú Yên": {
+          "ocr": [
+            {
+              "idx": 16753,
+              "video_id": "L21_V021",
+              "frame_id": 11101,
+              "lexical_score": 1.0,
+              "ocr_text": "HIV | HD | 06:36:58 | giây | ĐỘC ĐẢO LÀNG NGHỀ LÀM THÚNG CHAI Ở PHÚ YÊN"
+            },
+            {
+              "idx": 16754,
+              "video_id": "L21_V021",
+              "frame_id": 11146,
+              "lexical_score": 1.0,
+              "ocr_text": "HIV | 06:36:59 | HD | giây | ĐỘC ĐẢO LÀNG NGHỀ LÀM THÚNG CHAI Ở PHÚ YÊN"
+            },
+            {
+              "idx": 16755,
+              "video_id": "L21_V021",
+              "frame_id": 11147,
+              "lexical_score": 1.0,
+              "ocr_text": "H | 179 | 06:36:59 | HD | giây | ĐỘC ĐẢO LÀNG NGHỀ LÀM THÚNG CHAI Ở PHÚ YÊN"
+            },
+            {
+              "idx": 16756,
+              "video_id": "L21_V021",
+              "frame_id": 11194,
+              "lexical_score": 1.0,
+              "ocr_text": "179 | 06:37:01 | HD | giây | ĐỘC ĐẢO LÀNG NGHỀ LÀM THÚNG CHAI Ở PHÚ YÊN"
+            },
+            {
+              "idx": 19342,
+              "video_id": "L21_V024",
+              "frame_id": 15049,
+              "lexical_score": 1.0,
+              "ocr_text": "HIV | ND | 06:43:07 | PHÚ YÊN: TẠM GIỮ 16 TẤN ĐƯỜNG CÁT | giây | NHẬP LẬU TỪ THÁI LAN"
+            }
+          ],
+          "asr": [
+            {
+              "idx": 16721,
+              "video_id": "L21_V021",
+              "frame_id": 10262,
+              "lexical_score": 1.0,
+              "ocr_text": "HIVO | 06:36:30 | HD",
+              "asr_text": "thường độ ấm cao tạo điều kiện cho sâu róm sinh trưởng mạnh thúng chai hay còn gọi là thuyền thúng được ngư dân phú yên dùng để đi câu mực hay chở khách du lịch tạo nên một trong những nét đặc trưng của vùng biển này là nghề thúng chai phú mỹ ở xã an dân huyện tuy an cho đến nay vẫn còn giữ cách làm truyền thống từ vật liệu cho đến.",
+              "asr_span": {
+                "video_id": "L21_V021",
+                "frame_start": 10260,
+                "frame_end": 10860,
+                "t_start": 342.0,
+                "t_end": 362.0
+              }
+            },
+            {
+              "idx": 16722,
+              "video_id": "L21_V021",
+              "frame_id": 10263,
+              "lexical_score": 1.0,
+              "ocr_text": "HIZO | 06:36:30 | HD",
+              "asr_text": "thường độ ấm cao tạo điều kiện cho sâu róm sinh trưởng mạnh thúng chai hay còn gọi là thuyền thúng được ngư dân phú yên dùng để đi câu mực hay chở khách du lịch tạo nên một trong những nét đặc trưng của vùng biển này là nghề thúng chai phú mỹ ở xã an dân huyện tuy an cho đến nay vẫn còn giữ cách làm truyền thống từ vật liệu cho đến.",
+              "asr_span": {
+                "video_id": "L21_V021",
+                "frame_start": 10260,
+                "frame_end": 10860,
+                "t_start": 342.0,
+                "t_end": 362.0
+              }
+            },
+            {
+              "idx": 16723,
+              "video_id": "L21_V021",
+              "frame_id": 10285,
+              "lexical_score": 1.0,
+              "ocr_text": "HIVO | 06:36:31 | HD",
+              "asr_text": "thường độ ấm cao tạo điều kiện cho sâu róm sinh trưởng mạnh thúng chai hay còn gọi là thuyền thúng được ngư dân phú yên dùng để đi câu mực hay chở khách du lịch tạo nên một trong những nét đặc trưng của vùng biển này là nghề thúng chai phú mỹ ở xã an dân huyện tuy an cho đến nay vẫn còn giữ cách làm truyền thống từ vật liệu cho đến.",
+              "asr_span": {
+                "video_id": "L21_V021",
+                "frame_start": 10260,
+                "frame_end": 10860,
+                "t_start": 342.0,
+                "t_end": 362.0
+              }
+            },
+            {
+              "idx": 16724,
+              "video_id": "L21_V021",
+              "frame_id": 10308,
+              "lexical_score": 1.0,
+              "ocr_text": "HIV | 9 | 06:36:32 | HD",
+              "asr_text": "thường độ ấm cao tạo điều kiện cho sâu róm sinh trưởng mạnh thúng chai hay còn gọi là thuyền thúng được ngư dân phú yên dùng để đi câu mực hay chở khách du lịch tạo nên một trong những nét đặc trưng của vùng biển này là nghề thúng chai phú mỹ ở xã an dân huyện tuy an cho đến nay vẫn còn giữ cách làm truyền thống từ vật liệu cho đến.",
+              "asr_span": {
+                "video_id": "L21_V021",
+                "frame_start": 10260,
+                "frame_end": 10860,
+                "t_start": 342.0,
+                "t_end": 362.0
+              }
+            },
+            {
+              "idx": 16725,
+              "video_id": "L21_V021",
+              "frame_id": 10309,
+              "lexical_score": 1.0,
+              "ocr_text": "HIVQ | 06:36:32 | HD",
+              "asr_text": "thường độ ấm cao tạo điều kiện cho sâu róm sinh trưởng mạnh thúng chai hay còn gọi là thuyền thúng được ngư dân phú yên dùng để đi câu mực hay chở khách du lịch tạo nên một trong những nét đặc trưng của vùng biển này là nghề thúng chai phú mỹ ở xã an dân huyện tuy an cho đến nay vẫn còn giữ cách làm truyền thống từ vật liệu cho đến.",
+              "asr_span": {
+                "video_id": "L21_V021",
+                "frame_start": 10260,
+                "frame_end": 10860,
+                "t_start": 342.0,
+                "t_end": 362.0
+              }
+            }
+          ]
+        }
+      },
+      "seconds": 11.399
+    },
+    {
+      "query_id": "Q04",
+      "query": "Tìm phóng sự ngắn về làng nghề ven đô có người dân chăm sóc những luống rau xanh và nghệ nhân làm đèn lồng nhiều màu tại khu vực Hội An, thuộc thành phố Đà Nẵng hiện nay.",
+      "visual_context": "Tìm phóng sự ngắn về làng nghề ven đô có người dân chăm sóc những luống rau xanh và nghệ nhân làm đèn lồng nhiều màu tại khu vực Hội An, thuộc thành phố",
+      "historical_entities": [
+        {
+          "designation": "Quảng Nam",
+          "confidence": 0.85,
+          "source_entity": "Đà Nẵng",
+          "relation_type": "merged-into"
+        }
+      ],
+      "lexical_hits_only": {
+        "Quảng Nam": {
+          "ocr": [
+            {
+              "idx": 3570,
+              "video_id": "L21_V006",
+              "frame_id": 627,
+              "lexical_score": 1.0,
+              "ocr_text": "Tam Ky | Phuoc | Son | E | TINCHÍNH | Quảng/Nam | E | 06:30:06 | TV | HD | ong | đảo Lý Sơn | 3 | Hung | Nhuong | Tà Vi | P | Quậng Ngãi | Kon Tum | E | E | 2 | Bình Định | P | giây | 4 | TRẬN ĐỘNG ĐẤT LIÊN TIẾP Ở KON TUM"
+            },
+            {
+              "idx": 3572,
+              "video_id": "L21_V006",
+              "frame_id": 666,
+              "lexical_score": 1.0,
+              "ocr_text": "Tam | Ky | Phuoc | Son | E | TV | TINCHÍNH | Quảng/Nam | E | 06:30:08 | HD | song | đảo Lý Sơn | 3 | Hưng | Nhuong | Tà Vi | Quậng Ngãi | Kon Tum | E | 3 | 2 | Bình Định | P | giây | 4 | TRẬN ĐỘNG ĐẤT LIÊN TIẾP Ở KON TUM"
+            },
+            {
+              "idx": 3571,
+              "video_id": "L21_V006",
+              "frame_id": 646,
+              "lexical_score": 1.0,
+              "ocr_text": "Tam | Ky | Phuoc | Son | E | TV | TINCHÍNH | Quảng Nam | E | 06:30:07 | HD | ong | đảo Lý Sơn | 3 | Hưng | Nhuong | Tà Vi | P | Quậng Ngãi | Kon Tum | E | 3 | 3 | Bình Định | P | giây | 4 | TRẬN ĐỘNG ĐẤT LIÊN TIẾP Ở KON TUM"
+            },
+            {
+              "idx": 3609,
+              "video_id": "L21_V006",
+              "frame_id": 1861,
+              "lexical_score": 1.0,
+              "ocr_text": "Tam Ky | Phuoc | Son | E | Quảng/Nam | 06:30:54 | TV | HD | ong | đảo Lý Sơn | 3 | Hưng | Nhuong | Tả Vi | P | Quảng Ngãi | Kon Tum | E | 3 | Bình Định | P | giây | LẠI XUẤT HIỆN 4 TRẬN ĐỘNG ĐẤT LIÊN TIẾP Ở KON TUM"
+            },
+            {
+              "idx": 3610,
+              "video_id": "L21_V006",
+              "frame_id": 1880,
+              "lexical_score": 1.0,
+              "ocr_text": "Tam Ky | Phuoc | Son | E | Quảng/Nam | 06:30:54 | TV | HD | ong | đảo Lý Sơn | 3 | Hưng | Nhuong | Tà Vi | P | Quặng Ngãi | Kon Tum | E | E | 3 | Bình Định | P | giây | LẠI XUẤT HIỆN 4 TRẬN ĐỘNG ĐẤT LIÊN TIẾP Ở KON TUM"
+            }
+          ],
+          "asr": [
+            {
+              "idx": 169,
+              "video_id": "L21_V001",
+              "frame_id": 6877,
+              "lexical_score": 1.0,
+              "ocr_text": "H | 172 | 06:34:06 | HD",
+              "asr_text": "hiện tượng ngoạn mục này thu hút nhiều người đến xem hiện tại để đảm bảo an toàn trong lúc chờ xác minh nguyên nhân chính quyền xã đã căng dây cảnh báo nguy hiểm để người dân không đến gần ngày 30/7 bệnh viện trung ương huế cho biết bệnh nhân 43 tuổi ở quảng nam vừa được ghép tim hiện dần hồi phục sức khoẻ.",
+              "asr_span": {
+                "video_id": "L21_V001",
+                "frame_start": 6840,
+                "frame_end": 7440,
+                "t_start": 228.0,
+                "t_end": 248.0
+              }
+            },
+            {
+              "idx": 170,
+              "video_id": "L21_V001",
+              "frame_id": 6932,
+              "lexical_score": 1.0,
+              "ocr_text": "HIVQ | 06:34:08 | HD",
+              "asr_text": "hiện tượng ngoạn mục này thu hút nhiều người đến xem hiện tại để đảm bảo an toàn trong lúc chờ xác minh nguyên nhân chính quyền xã đã căng dây cảnh báo nguy hiểm để người dân không đến gần ngày 30/7 bệnh viện trung ương huế cho biết bệnh nhân 43 tuổi ở quảng nam vừa được ghép tim hiện dần hồi phục sức khoẻ.",
+              "asr_span": {
+                "video_id": "L21_V001",
+                "frame_start": 6840,
+                "frame_end": 7440,
+                "t_start": 228.0,
+                "t_end": 248.0
+              }
+            },
+            {
+              "idx": 171,
+              "video_id": "L21_V001",
+              "frame_id": 6933,
+              "lexical_score": 1.0,
+              "ocr_text": "HTV | HD | 06:34:08",
+              "asr_text": "hiện tượng ngoạn mục này thu hút nhiều người đến xem hiện tại để đảm bảo an toàn trong lúc chờ xác minh nguyên nhân chính quyền xã đã căng dây cảnh báo nguy hiểm để người dân không đến gần ngày 30/7 bệnh viện trung ương huế cho biết bệnh nhân 43 tuổi ở quảng nam vừa được ghép tim hiện dần hồi phục sức khoẻ.",
+              "asr_span": {
+                "video_id": "L21_V001",
+                "frame_start": 6840,
+                "frame_end": 7440,
+                "t_start": 228.0,
+                "t_end": 248.0
+              }
+            },
+            {
+              "idx": 172,
+              "video_id": "L21_V001",
+              "frame_id": 7003,
+              "lexical_score": 1.0,
+              "ocr_text": "HTMQ | HD | 06:34:10",
+              "asr_text": "hiện tượng ngoạn mục này thu hút nhiều người đến xem hiện tại để đảm bảo an toàn trong lúc chờ xác minh nguyên nhân chính quyền xã đã căng dây cảnh báo nguy hiểm để người dân không đến gần ngày 30/7 bệnh viện trung ương huế cho biết bệnh nhân 43 tuổi ở quảng nam vừa được ghép tim hiện dần hồi phục sức khoẻ.",
+              "asr_span": {
+                "video_id": "L21_V001",
+                "frame_start": 6840,
+                "frame_end": 7440,
+                "t_start": 228.0,
+                "t_end": 248.0
+              }
+            },
+            {
+              "idx": 173,
+              "video_id": "L21_V001",
+              "frame_id": 7074,
+              "lexical_score": 1.0,
+              "ocr_text": "HIV | HD | 06:34:13 | Cosses",
+              "asr_text": "hiện tượng ngoạn mục này thu hút nhiều người đến xem hiện tại để đảm bảo an toàn trong lúc chờ xác minh nguyên nhân chính quyền xã đã căng dây cảnh báo nguy hiểm để người dân không đến gần ngày 30/7 bệnh viện trung ương huế cho biết bệnh nhân 43 tuổi ở quảng nam vừa được ghép tim hiện dần hồi phục sức khoẻ.",
+              "asr_span": {
+                "video_id": "L21_V001",
+                "frame_start": 6840,
+                "frame_end": 7440,
+                "t_start": 228.0,
+                "t_end": 248.0
+              }
+            }
+          ]
+        }
+      },
+      "seconds": 11.152
+    },
+    {
+      "query_id": "Q05",
+      "query": "Tìm bản tin về một người đàn ông vào vườn điều đốt lá và dọn rác, sau đó được phát hiện tử vong gần khu vực vườn điều bị cháy, tại địa bàn tỉnh Đồng Nai hiện nay.",
+      "visual_context": "Tìm bản tin về một người đàn ông vào vườn điều đốt lá và dọn rác, sau đó được phát hiện tử vong gần khu vực vườn điều bị cháy, tại địa bàn tỉnh",
+      "historical_entities": [
+        {
+          "designation": "Bình Phước",
+          "confidence": 0.85,
+          "source_entity": "Đồng Nai",
+          "relation_type": "merged-into"
+        }
+      ],
+      "lexical_hits_only": {
+        "Bình Phước": {
+          "ocr": [
+            {
+              "idx": 5756,
+              "video_id": "L21_V008",
+              "frame_id": 18938,
+              "lexical_score": 1.0,
+              "ocr_text": "HIVE | 06:44:45 | HD | BÌNH PHƯỚC CẢNH SÁT GIAO THÔNG | giây | CHẬN BẮT ĐỐI TƯỢNG CHÉM NGƯỜI"
+            },
+            {
+              "idx": 5757,
+              "video_id": "L21_V008",
+              "frame_id": 18939,
+              "lexical_score": 1.0,
+              "ocr_text": "HTM | HD | 06:44:45 | BÌNH PHƯỚC CẢNH SÁT GIAO THÔNG | giây | CHẬN BẮT ĐỐI TƯỢNG CHÉM NGƯỜI"
+            },
+            {
+              "idx": 5753,
+              "video_id": "L21_V008",
+              "frame_id": 18845,
+              "lexical_score": 1.0,
+              "ocr_text": "HIV | HD | 06:44:42 | BÌNH PHƯỚC CẢNH SÁT GIAO THÔNG | giây | CHẬN BẮT ĐỐI TƯỢNG CHÉM NGƯỜI"
+            },
+            {
+              "idx": 5755,
+              "video_id": "L21_V008",
+              "frame_id": 18892,
+              "lexical_score": 1.0,
+              "ocr_text": "HIVE | 06:44:43 | HD | BÌNH PHƯỚC CẢNH SÁT GIAO THÔNG | giây | CHẬN BẮT ĐỐI TƯỢNG CHÉM NGƯỜI"
+            },
+            {
+              "idx": 5754,
+              "video_id": "L21_V008",
+              "frame_id": 18846,
+              "lexical_score": 1.0,
+              "ocr_text": "TVQ | 06:44:42 | HD | BÌNH PHƯỚC CẢNH SÁT GIAO THÔNG | giây | CHẬN BẮT ĐỐI TƯỢNG CHÉM NGƯỜI"
+            }
+          ],
+          "asr": [
+            {
+              "idx": 5749,
+              "video_id": "L21_V008",
+              "frame_id": 18618,
+              "lexical_score": 1.0,
+              "ocr_text": "HTV | ân | 06:44:33",
+              "asr_text": "người gây thương tích rồi bỏ trốn vừa bị lực lượng cảnh sát giao thông tỉnh Bình Phước chặn bắt được đó là Phạm Uy Phong mười chín tuổi ngụ xã Đường Mười huyện Bù Đăng vào tối ngày 6/8 Phong dùng dao chém trọng thương một nam thanh niên tại xã Đất Nhàu huyện Bù Đăng sau khi gây án đối tượng đã lên xe khách trốn về thành phố Hồ Chí Minh.",
+              "asr_span": {
+                "video_id": "L21_V008",
+                "frame_start": 18525,
+                "frame_end": 19025,
+                "t_start": 741.0,
+                "t_end": 761.0
+              }
+            },
+            {
+              "idx": 5750,
+              "video_id": "L21_V008",
+              "frame_id": 18761,
+              "lexical_score": 1.0,
+              "ocr_text": "HIV | ND | 06:44:38",
+              "asr_text": "người gây thương tích rồi bỏ trốn vừa bị lực lượng cảnh sát giao thông tỉnh Bình Phước chặn bắt được đó là Phạm Uy Phong mười chín tuổi ngụ xã Đường Mười huyện Bù Đăng vào tối ngày 6/8 Phong dùng dao chém trọng thương một nam thanh niên tại xã Đất Nhàu huyện Bù Đăng sau khi gây án đối tượng đã lên xe khách trốn về thành phố Hồ Chí Minh.",
+              "asr_span": {
+                "video_id": "L21_V008",
+                "frame_start": 18525,
+                "frame_end": 19025,
+                "t_start": 741.0,
+                "t_end": 761.0
+              }
+            },
+            {
+              "idx": 5751,
+              "video_id": "L21_V008",
+              "frame_id": 18762,
+              "lexical_score": 1.0,
+              "ocr_text": "3 | HIV | 06:44:38 | HD | THẠM UY PHONG | Limzoos",
+              "asr_text": "người gây thương tích rồi bỏ trốn vừa bị lực lượng cảnh sát giao thông tỉnh Bình Phước chặn bắt được đó là Phạm Uy Phong mười chín tuổi ngụ xã Đường Mười huyện Bù Đăng vào tối ngày 6/8 Phong dùng dao chém trọng thương một nam thanh niên tại xã Đất Nhàu huyện Bù Đăng sau khi gây án đối tượng đã lên xe khách trốn về thành phố Hồ Chí Minh.",
+              "asr_span": {
+                "video_id": "L21_V008",
+                "frame_start": 18525,
+                "frame_end": 19025,
+                "t_start": 741.0,
+                "t_end": 761.0
+              }
+            },
+            {
+              "idx": 5752,
+              "video_id": "L21_V008",
+              "frame_id": 18803,
+              "lexical_score": 1.0,
+              "ocr_text": "3 | HTV | 06:44:40 | HD | phạm uy phong",
+              "asr_text": "người gây thương tích rồi bỏ trốn vừa bị lực lượng cảnh sát giao thông tỉnh Bình Phước chặn bắt được đó là Phạm Uy Phong mười chín tuổi ngụ xã Đường Mười huyện Bù Đăng vào tối ngày 6/8 Phong dùng dao chém trọng thương một nam thanh niên tại xã Đất Nhàu huyện Bù Đăng sau khi gây án đối tượng đã lên xe khách trốn về thành phố Hồ Chí Minh.",
+              "asr_span": {
+                "video_id": "L21_V008",
+                "frame_start": 18525,
+                "frame_end": 19025,
+                "t_start": 741.0,
+                "t_end": 761.0
+              }
+            },
+            {
+              "idx": 5753,
+              "video_id": "L21_V008",
+              "frame_id": 18845,
+              "lexical_score": 1.0,
+              "ocr_text": "HIV | HD | 06:44:42 | BÌNH PHƯỚC CẢNH SÁT GIAO THÔNG | giây | CHẬN BẮT ĐỐI TƯỢNG CHÉM NGƯỜI",
+              "asr_text": "người gây thương tích rồi bỏ trốn vừa bị lực lượng cảnh sát giao thông tỉnh Bình Phước chặn bắt được đó là Phạm Uy Phong mười chín tuổi ngụ xã Đường Mười huyện Bù Đăng vào tối ngày 6/8 Phong dùng dao chém trọng thương một nam thanh niên tại xã Đất Nhàu huyện Bù Đăng sau khi gây án đối tượng đã lên xe khách trốn về thành phố Hồ Chí Minh.",
+              "asr_span": {
+                "video_id": "L21_V008",
+                "frame_start": 18525,
+                "frame_end": 19025,
+                "t_start": 741.0,
+                "t_end": 761.0
+              }
+            }
+          ]
+        }
+      },
+      "seconds": 12.414
+    },
+    {
+      "query_id": "Q06",
+      "query": "Tìm phóng sự về việc quy hoạch không gian phát triển công nghiệp, mở rộng các nhà máy và khu công nghiệp ở khu vực phía bắc hoặc đông bắc TP.HCM hiện nay.",
+      "visual_context": "Tìm phóng sự về việc quy hoạch không gian phát triển công nghiệp, mở rộng các nhà máy và khu công nghiệp ở khu vực phía bắc hoặc đông bắc",
+      "historical_entities": [
+        {
+          "designation": "Bình Dương",
+          "confidence": 0.85,
+          "source_entity": "TP.HCM",
+          "relation_type": "merged-into"
+        }
+      ],
+      "lexical_hits_only": {
+        "Bình Dương": {
+          "ocr": [
+            {
+              "idx": 983,
+              "video_id": "L21_V001",
+              "frame_id": 35550,
+              "lexical_score": 1.0,
+              "ocr_text": "TVQ | 06:59:09 | HD | BÌNH DƯƠNG: ĐIỀU TRA | giây | NGƯỜI PHỤ NỮ RƠI CHUNG CƯ TỬ VONG"
+            },
+            {
+              "idx": 984,
+              "video_id": "L21_V001",
+              "frame_id": 35551,
+              "lexical_score": 1.0,
+              "ocr_text": "HIVS | 06:59:09 | hd | BÌNH DƯƠNG: ĐIỀU TRA | giây | NGƯỜI PHỤ NỮ RƠI CHUNG CƯ TỬ VONG"
+            },
+            {
+              "idx": 987,
+              "video_id": "L21_V001",
+              "frame_id": 35633,
+              "lexical_score": 1.0,
+              "ocr_text": "TVQ | 06:59:12 | HD | BÌNH DƯƠNG: ĐIỀU TRA | giây | NGƯỜI PHỤ NỮ RƠI CHUNG CƯ TỬ VONG"
+            },
+            {
+              "idx": 988,
+              "video_id": "L21_V001",
+              "frame_id": 35672,
+              "lexical_score": 1.0,
+              "ocr_text": "TVQ | 06:59:13 | HD | BÌNH DƯƠNG: ĐIỀU TRA | giây | NGƯỜI PHỤ NỮ RƠI CHUNG CƯ TỬ VONG"
+            },
+            {
+              "idx": 986,
+              "video_id": "L21_V001",
+              "frame_id": 35632,
+              "lexical_score": 1.0,
+              "ocr_text": "HIVS | 06:59:12 | HD | BÌNH DƯƠNG: ĐIỀU TRA | giây | NGƯỜI PHỤ NỮ RƠI CHUNG CƯ TỬ VONG"
+            }
+          ],
+          "asr": [
+            {
+              "idx": 424,
+              "video_id": "L21_V001",
+              "frame_id": 15965,
+              "lexical_score": 1.0,
+              "ocr_text": "HIM | 06:40:45 | HD | giây",
+              "asr_text": "unk nhận năm 2022 đối tượng lấy 7 thử đất của người dân tại xã trung mít huyện dương minh châu ký hợp đồng chuyển nhượng quyền sử dụng đất cho hai người ngụ tỉnh bình dương chiếm đoạt số tiền trên 10 tỷ đồng ngày 27/9/2023 cơ quan cảnh sát điều tra công an tỉnh tây ninh ra quyết định khởi tố vụ án khởi tố bị can.",
+              "asr_span": {
+                "video_id": "L21_V001",
+                "frame_start": 15960,
+                "frame_end": 16560,
+                "t_start": 532.0,
+                "t_end": 552.0
+              }
+            },
+            {
+              "idx": 425,
+              "video_id": "L21_V001",
+              "frame_id": 16068,
+              "lexical_score": 1.0,
+              "ocr_text": "HIM | 06:40:49 | HD | giây | BẮT ĐỐI TƯỢNG LỪA ĐẢO CHIẾM ĐOẠT TRÊN 10 TỶ ĐỒNG",
+              "asr_text": "unk nhận năm 2022 đối tượng lấy 7 thử đất của người dân tại xã trung mít huyện dương minh châu ký hợp đồng chuyển nhượng quyền sử dụng đất cho hai người ngụ tỉnh bình dương chiếm đoạt số tiền trên 10 tỷ đồng ngày 27/9/2023 cơ quan cảnh sát điều tra công an tỉnh tây ninh ra quyết định khởi tố vụ án khởi tố bị can.",
+              "asr_span": {
+                "video_id": "L21_V001",
+                "frame_start": 15960,
+                "frame_end": 16560,
+                "t_start": 532.0,
+                "t_end": 552.0
+              }
+            },
+            {
+              "idx": 426,
+              "video_id": "L21_V001",
+              "frame_id": 16069,
+              "lexical_score": 1.0,
+              "ocr_text": "FTV | 06:40:49 | HD | giây | BẮT ĐỐI TƯỢNG LỪA ĐẢO CHIẾM ĐOẠT TRÊN 10 TỶ ĐỒNG",
+              "asr_text": "unk nhận năm 2022 đối tượng lấy 7 thử đất của người dân tại xã trung mít huyện dương minh châu ký hợp đồng chuyển nhượng quyền sử dụng đất cho hai người ngụ tỉnh bình dương chiếm đoạt số tiền trên 10 tỷ đồng ngày 27/9/2023 cơ quan cảnh sát điều tra công an tỉnh tây ninh ra quyết định khởi tố vụ án khởi tố bị can.",
+              "asr_span": {
+                "video_id": "L21_V001",
+                "frame_start": 15960,
+                "frame_end": 16560,
+                "t_start": 532.0,
+                "t_end": 552.0
+              }
+            },
+            {
+              "idx": 427,
+              "video_id": "L21_V001",
+              "frame_id": 16126,
+              "lexical_score": 1.0,
+              "ocr_text": "HIV | 06:40:51 | HD",
+              "asr_text": "unk nhận năm 2022 đối tượng lấy 7 thử đất của người dân tại xã trung mít huyện dương minh châu ký hợp đồng chuyển nhượng quyền sử dụng đất cho hai người ngụ tỉnh bình dương chiếm đoạt số tiền trên 10 tỷ đồng ngày 27/9/2023 cơ quan cảnh sát điều tra công an tỉnh tây ninh ra quyết định khởi tố vụ án khởi tố bị can.",
+              "asr_span": {
+                "video_id": "L21_V001",
+                "frame_start": 15960,
+                "frame_end": 16560,
+                "t_start": 532.0,
+                "t_end": 552.0
+              }
+            },
+            {
+              "idx": 428,
+              "video_id": "L21_V001",
+              "frame_id": 16183,
+              "lexical_score": 1.0,
+              "ocr_text": "HTV | 06:40:53 | HD",
+              "asr_text": "unk nhận năm 2022 đối tượng lấy 7 thử đất của người dân tại xã trung mít huyện dương minh châu ký hợp đồng chuyển nhượng quyền sử dụng đất cho hai người ngụ tỉnh bình dương chiếm đoạt số tiền trên 10 tỷ đồng ngày 27/9/2023 cơ quan cảnh sát điều tra công an tỉnh tây ninh ra quyết định khởi tố vụ án khởi tố bị can.",
+              "asr_span": {
+                "video_id": "L21_V001",
+                "frame_start": 15960,
+                "frame_end": 16560,
+                "t_start": 532.0,
+                "t_end": 552.0
+              }
+            }
+          ]
+        }
+      },
+      "seconds": 0.21
+    },
+    {
+      "query_id": "Q07",
+      "query": "Tìm vlog đời sống ghi lại hành trình đi bộ dọc bờ biển, có cảnh các ki-ốt hoặc nhà hàng ven biển, người dân dạo biển và người quay di chuyển giữa các khu vực bãi tắm tại vùng ven biển TP.HCM hiện nay.",
+      "visual_context": "Tìm vlog đời sống ghi lại hành trình đi bộ dọc bờ biển, có cảnh các ki-ốt hoặc nhà hàng ven biển, người dân dạo biển và người quay di chuyển giữa các khu vực bãi tắm tại vùng ven biển",
+      "historical_entities": [
+        {
+          "designation": "Vũng Tàu",
+          "confidence": 0.85,
+          "source_entity": "TP.HCM",
+          "relation_type": "part-of"
+        }
+      ],
+      "lexical_hits_only": {
+        "Vũng Tàu": {
+          "ocr": [
+            {
+              "idx": 11078,
+              "video_id": "L21_V014",
+              "frame_id": 10722,
+              "lexical_score": 1.0,
+              "ocr_text": "06:36:42 | HIV | HP | BÁNH | TRUNG | 2 | TUYẾT HÂN | baria | VÙNG TÀU: | giây | THỊ TRƯỜNG BÁNH TRUNG THU BẮT ĐẦU NHỘN NHỊP"
+            },
+            {
+              "idx": 11079,
+              "video_id": "L21_V014",
+              "frame_id": 10723,
+              "lexical_score": 1.0,
+              "ocr_text": "HTV | HD | 06:36:42 | BÀ RỊA | VŨNG TÀU | giây | THỊ TRƯỜNG BÁNH TRUNG THU BẮT ĐẦU NHỘN NHỊP"
+            },
+            {
+              "idx": 11080,
+              "video_id": "L21_V014",
+              "frame_id": 10745,
+              "lexical_score": 1.0,
+              "ocr_text": "HTV | HD | 06:36:43 | BARIA | VŨNG TÀU: | giây | THỊ TRƯỜNG BÁNH TRUNG THU BẮT ĐẦU NHỘN NHỊP"
+            },
+            {
+              "idx": 11081,
+              "video_id": "L21_V014",
+              "frame_id": 10767,
+              "lexical_score": 1.0,
+              "ocr_text": "HTV | HD | 06:36:44 | BARIA | VŨNG TÀU: | giây | THỊ TRƯỜNG BÁNH TRUNG THU BẮT ĐẦU NHỘN NHỊP"
+            },
+            {
+              "idx": 11082,
+              "video_id": "L21_V014",
+              "frame_id": 10768,
+              "lexical_score": 1.0,
+              "ocr_text": "HTVQ | HD | 06:36:44 | BÀ RỊA | VŨNG TÀU: | giây | THỊ TRƯỜNG BÁNH TRUNG THU BẮT ĐẦU NHỘN NHỊP"
+            }
+          ],
+          "asr": [
+            {
+              "idx": 4066,
+              "video_id": "L21_V006",
+              "frame_id": 17850,
+              "lexical_score": 1.0,
+              "ocr_text": "HIV | 06:42:51 | HD | giây",
+              "asr_text": "tối ngày 5/8 công an thành phố dĩ an tỉnh bình dương đã điều tra làm rõ nguyên nhân vụ tai nạn giao thông giữa xe container và xe máy làm một người tử vong trên cầu vượt năm 50 khoảng 19 giờ tối chị lữ thị yến 36 tuổi ngụ bà rịa vũng tàu chạy xe máy trên đường đê tê bảy bốn ba hướng từ quân đoàn bốn unk.",
+              "asr_span": {
+                "video_id": "L21_V006",
+                "frame_start": 17670,
+                "frame_end": 18270,
+                "t_start": 589.0,
+                "t_end": 609.0
+              }
+            },
+            {
+              "idx": 4067,
+              "video_id": "L21_V006",
+              "frame_id": 18033,
+              "lexical_score": 1.0,
+              "ocr_text": "HTV | 06:42:57 | HD | gilay",
+              "asr_text": "tối ngày 5/8 công an thành phố dĩ an tỉnh bình dương đã điều tra làm rõ nguyên nhân vụ tai nạn giao thông giữa xe container và xe máy làm một người tử vong trên cầu vượt năm 50 khoảng 19 giờ tối chị lữ thị yến 36 tuổi ngụ bà rịa vũng tàu chạy xe máy trên đường đê tê bảy bốn ba hướng từ quân đoàn bốn unk.",
+              "asr_span": {
+                "video_id": "L21_V006",
+                "frame_start": 17670,
+                "frame_end": 18270,
+                "t_start": 589.0,
+                "t_end": 609.0
+              }
+            },
+            {
+              "idx": 4068,
+              "video_id": "L21_V006",
+              "frame_id": 18034,
+              "lexical_score": 1.0,
+              "ocr_text": "H | TV2 | 06:42:57 | HD",
+              "asr_text": "tối ngày 5/8 công an thành phố dĩ an tỉnh bình dương đã điều tra làm rõ nguyên nhân vụ tai nạn giao thông giữa xe container và xe máy làm một người tử vong trên cầu vượt năm 50 khoảng 19 giờ tối chị lữ thị yến 36 tuổi ngụ bà rịa vũng tàu chạy xe máy trên đường đê tê bảy bốn ba hướng từ quân đoàn bốn unk.",
+              "asr_span": {
+                "video_id": "L21_V006",
+                "frame_start": 17670,
+                "frame_end": 18270,
+                "t_start": 589.0,
+                "t_end": 609.0
+              }
+            },
+            {
+              "idx": 4069,
+              "video_id": "L21_V006",
+              "frame_id": 18072,
+              "lexical_score": 1.0,
+              "ocr_text": "H | Thập | HD | 06:42:58",
+              "asr_text": "tối ngày 5/8 công an thành phố dĩ an tỉnh bình dương đã điều tra làm rõ nguyên nhân vụ tai nạn giao thông giữa xe container và xe máy làm một người tử vong trên cầu vượt năm 50 khoảng 19 giờ tối chị lữ thị yến 36 tuổi ngụ bà rịa vũng tàu chạy xe máy trên đường đê tê bảy bốn ba hướng từ quân đoàn bốn unk.",
+              "asr_span": {
+                "video_id": "L21_V006",
+                "frame_start": 17670,
+                "frame_end": 18270,
+                "t_start": 589.0,
+                "t_end": 609.0
+              }
+            },
+            {
+              "idx": 4070,
+              "video_id": "L21_V006",
+              "frame_id": 18111,
+              "lexical_score": 1.0,
+              "ocr_text": "H | TV2 | HD | 06:42:59 | BÌNH DƯƠNG: CHẠY VÀO ĐƯỜNG CẤM | giây | MỘT PHỤ NỮ BỊ XÊ CONTAINER TỔNG TỨ VONG",
+              "asr_text": "tối ngày 5/8 công an thành phố dĩ an tỉnh bình dương đã điều tra làm rõ nguyên nhân vụ tai nạn giao thông giữa xe container và xe máy làm một người tử vong trên cầu vượt năm 50 khoảng 19 giờ tối chị lữ thị yến 36 tuổi ngụ bà rịa vũng tàu chạy xe máy trên đường đê tê bảy bốn ba hướng từ quân đoàn bốn unk.",
+              "asr_span": {
+                "video_id": "L21_V006",
+                "frame_start": 17670,
+                "frame_end": 18270,
+                "t_start": 589.0,
+                "t_end": 609.0
+              }
+            }
+          ]
+        }
+      },
+      "seconds": 0.515
+    },
+    {
+      "query_id": "Q08",
+      "query": "Tìm phóng sự tổng kết quá trình thay đổi kinh tế, hạ tầng và đời sống nông thôn trong khoảng 15 năm ở phần địa bàn thuộc thành phố Cần Thơ hiện nay.",
+      "visual_context": "Tìm phóng sự tổng kết quá trình thay đổi kinh tế, hạ tầng và đời sống nông thôn trong khoảng 15 năm ở phần địa bàn thuộc thành phố",
+      "historical_entities": [
+        {
+          "designation": "Hậu Giang",
+          "confidence": 0.85,
+          "source_entity": "Cần Thơ",
+          "relation_type": "merged-into"
+        }
+      ],
+      "lexical_hits_only": {
+        "Hậu Giang": {
+          "ocr": [
+            {
+              "idx": 2935,
+              "video_id": "L21_V005",
+              "frame_id": 4171,
+              "lexical_score": 1.0,
+              "ocr_text": "HTV | 06:31:45 | HD | giây | LỚP HỌC HỀ ĐẶC BIỆT TẠI HẬU GIANG"
+            },
+            {
+              "idx": 2936,
+              "video_id": "L21_V005",
+              "frame_id": 4203,
+              "lexical_score": 1.0,
+              "ocr_text": "HIV | 06:31:47 | HD | giây | LỚP HỌC HỀ ĐẶC BIỆT TẠI HẬU GIANG"
+            },
+            {
+              "idx": 2937,
+              "video_id": "L21_V005",
+              "frame_id": 4204,
+              "lexical_score": 1.0,
+              "ocr_text": "Rava | MANIATION | HIV | 06:31:47 | HD | giây | LỚP HỌC HỀ ĐẶC BIỆT TẠI HẬU GIANG"
+            },
+            {
+              "idx": 2938,
+              "video_id": "L21_V005",
+              "frame_id": 4256,
+              "lexical_score": 1.0,
+              "ocr_text": "WAWA | misappropressed | TV | 06:31:48 | HD | BAER | giây | LỚP HỌC HỀ ĐẶC BIỆT TẠI HẬU GIANG"
+            },
+            {
+              "idx": 2939,
+              "video_id": "L21_V005",
+              "frame_id": 4309,
+              "lexical_score": 1.0,
+              "ocr_text": "misamparated | TV | 06:31:50 | HD | BAFF | MUNG | giây | LỚP HỌC HỀ ĐẶC BIỆT TẠI HẬU GIANG"
+            }
+          ],
+          "asr": [
+            {
+              "idx": 2912,
+              "video_id": "L21_V005",
+              "frame_id": 3464,
+              "lexical_score": 1.0,
+              "ocr_text": "TVS | 06:31:22 | HD",
+              "asr_text": "kế hoạch sản xuất mùa vụ đảm bảo cơ cấu giống hợp lý về lâu dài ngày nông nghiệp khuyến khích các doanh nghiệp tích cực tham gia kế hoạch sản xuất một triệu héc ta lúa gạo chất lượng cao phát thải thấp để đáp ứng tốt hơn cho thị trường hè nay tại tỉnh hậu giang có những lớp học tiếng anh miễn phí thu hút đông đảo những đối tượng đặc biệt tham gia đó là các em thiếu nhi đồng bào dân.",
+              "asr_span": {
+                "video_id": "L21_V005",
+                "frame_start": 3420,
+                "frame_end": 4020,
+                "t_start": 114.0,
+                "t_end": 134.0
+              }
+            },
+            {
+              "idx": 2913,
+              "video_id": "L21_V005",
+              "frame_id": 3465,
+              "lexical_score": 1.0,
+              "ocr_text": "TM | 06:31:22 | HD | ZAN",
+              "asr_text": "kế hoạch sản xuất mùa vụ đảm bảo cơ cấu giống hợp lý về lâu dài ngày nông nghiệp khuyến khích các doanh nghiệp tích cực tham gia kế hoạch sản xuất một triệu héc ta lúa gạo chất lượng cao phát thải thấp để đáp ứng tốt hơn cho thị trường hè nay tại tỉnh hậu giang có những lớp học tiếng anh miễn phí thu hút đông đảo những đối tượng đặc biệt tham gia đó là các em thiếu nhi đồng bào dân.",
+              "asr_span": {
+                "video_id": "L21_V005",
+                "frame_start": 3420,
+                "frame_end": 4020,
+                "t_start": 114.0,
+                "t_end": 134.0
+              }
+            },
+            {
+              "idx": 2914,
+              "video_id": "L21_V005",
+              "frame_id": 3484,
+              "lexical_score": 1.0,
+              "ocr_text": "HTV | 06:31:23 | HD | AW",
+              "asr_text": "kế hoạch sản xuất mùa vụ đảm bảo cơ cấu giống hợp lý về lâu dài ngày nông nghiệp khuyến khích các doanh nghiệp tích cực tham gia kế hoạch sản xuất một triệu héc ta lúa gạo chất lượng cao phát thải thấp để đáp ứng tốt hơn cho thị trường hè nay tại tỉnh hậu giang có những lớp học tiếng anh miễn phí thu hút đông đảo những đối tượng đặc biệt tham gia đó là các em thiếu nhi đồng bào dân.",
+              "asr_span": {
+                "video_id": "L21_V005",
+                "frame_start": 3420,
+                "frame_end": 4020,
+                "t_start": 114.0,
+                "t_end": 134.0
+              }
+            },
+            {
+              "idx": 2915,
+              "video_id": "L21_V005",
+              "frame_id": 3503,
+              "lexical_score": 1.0,
+              "ocr_text": "TM | 06:31:23 | HD | AW",
+              "asr_text": "kế hoạch sản xuất mùa vụ đảm bảo cơ cấu giống hợp lý về lâu dài ngày nông nghiệp khuyến khích các doanh nghiệp tích cực tham gia kế hoạch sản xuất một triệu héc ta lúa gạo chất lượng cao phát thải thấp để đáp ứng tốt hơn cho thị trường hè nay tại tỉnh hậu giang có những lớp học tiếng anh miễn phí thu hút đông đảo những đối tượng đặc biệt tham gia đó là các em thiếu nhi đồng bào dân.",
+              "asr_span": {
+                "video_id": "L21_V005",
+                "frame_start": 3420,
+                "frame_end": 4020,
+                "t_start": 114.0,
+                "t_end": 134.0
+              }
+            },
+            {
+              "idx": 2916,
+              "video_id": "L21_V005",
+              "frame_id": 3504,
+              "lexical_score": 1.0,
+              "ocr_text": "TV | HD | 06:3123 | AAN",
+              "asr_text": "kế hoạch sản xuất mùa vụ đảm bảo cơ cấu giống hợp lý về lâu dài ngày nông nghiệp khuyến khích các doanh nghiệp tích cực tham gia kế hoạch sản xuất một triệu héc ta lúa gạo chất lượng cao phát thải thấp để đáp ứng tốt hơn cho thị trường hè nay tại tỉnh hậu giang có những lớp học tiếng anh miễn phí thu hút đông đảo những đối tượng đặc biệt tham gia đó là các em thiếu nhi đồng bào dân.",
+              "asr_span": {
+                "video_id": "L21_V005",
+                "frame_start": 3420,
+                "frame_end": 4020,
+                "t_start": 114.0,
+                "t_end": 134.0
+              }
+            }
+          ]
+        }
+      },
+      "seconds": 9.196
+    },
+    {
+      "query_id": "Q09",
+      "query": "Tìm phóng sự phong cảnh ven biển có hàng chục tua-bin gió màu trắng dựng gần mặt nước, các tua-bin trải dài theo bờ biển và có cảnh quan sát từ xa tại khu vực thuộc tỉnh Cà Mau hiện nay.",
+      "visual_context": "Tìm phóng sự phong cảnh ven biển có hàng chục tua-bin gió màu trắng dựng gần mặt nước, các tua-bin trải dài theo bờ biển và có cảnh quan sát từ xa tại khu vực thuộc tỉnh",
+      "historical_entities": [
+        {
+          "designation": "Bạc Liêu",
+          "confidence": 0.85,
+          "source_entity": "Cà Mau",
+          "relation_type": "merged-into"
+        }
+      ],
+      "lexical_hits_only": {
+        "Bạc Liêu": {
+          "ocr": [
+            {
+              "idx": 1319,
+              "video_id": "L21_V002",
+              "frame_id": 9482,
+              "lexical_score": 1.0,
+              "ocr_text": "HIV | 79 | HD | 06:35:27 | giây | VỀ BẠC LIÊU KHÁM PHÁ THÁP CỔ NGÀN NĂM TUỔI"
+            },
+            {
+              "idx": 1320,
+              "video_id": "L21_V002",
+              "frame_id": 9483,
+              "lexical_score": 1.0,
+              "ocr_text": "HTV | HD | 06:35:28 | giây | VỀ BẠC LIÊU KHÁM PHÁ THÁP CỔ NGÀN NĂM TUỔI"
+            },
+            {
+              "idx": 1321,
+              "video_id": "L21_V002",
+              "frame_id": 9516,
+              "lexical_score": 1.0,
+              "ocr_text": "HIV | HD | 06:35:29 | giây | VỀ BẠC LIÊU KHÁM PHÁ THÁP CỔ NGÀN NĂM TUỔI"
+            },
+            {
+              "idx": 1322,
+              "video_id": "L21_V002",
+              "frame_id": 9549,
+              "lexical_score": 1.0,
+              "ocr_text": "HTV | HD | 06:35:30 | giây | VỀ BẠC LIÊU KHÁM PHÁ THÁP CỔ NGÀN NĂM TUỔI"
+            },
+            {
+              "idx": 1324,
+              "video_id": "L21_V002",
+              "frame_id": 9579,
+              "lexical_score": 1.0,
+              "ocr_text": "HIV | HD | 06:35:31 | giây | VỀ BẠC LIÊU KHÁM PHÁ THÁP CỔ NGÀN NĂM TUỔI"
+            }
+          ],
+          "asr": [
+            {
+              "idx": 1304,
+              "video_id": "L21_V002",
+              "frame_id": 8611,
+              "lexical_score": 1.0,
+              "ocr_text": "HTV | HD | 06:34:58",
+              "asr_text": "mở ra cơ hội lớn cho nông sản việt nam tiếp cận thị trường quốc tế thưa quý vị ngày 18/7 vừa qua tháp cổ vĩnh hưng ở huyện vĩnh lợi tỉnh bạc liêu đã chính thức được công nhận là di tích quốc gia đặc biệt tháp vĩnh hưng có kiến trúc mang dấu ấn cổ xưa còn sót lại khối nền văn hoá ốc eo ở khu vực tây nam bộ trải qua hơn ngàn.",
+              "asr_span": {
+                "video_id": "L21_V002",
+                "frame_start": 8550,
+                "frame_end": 9150,
+                "t_start": 285.0,
+                "t_end": 305.0
+              }
+            },
+            {
+              "idx": 1305,
+              "video_id": "L21_V002",
+              "frame_id": 8612,
+              "lexical_score": 1.0,
+              "ocr_text": "HIVM | 06:34:58 | HD",
+              "asr_text": "mở ra cơ hội lớn cho nông sản việt nam tiếp cận thị trường quốc tế thưa quý vị ngày 18/7 vừa qua tháp cổ vĩnh hưng ở huyện vĩnh lợi tỉnh bạc liêu đã chính thức được công nhận là di tích quốc gia đặc biệt tháp vĩnh hưng có kiến trúc mang dấu ấn cổ xưa còn sót lại khối nền văn hoá ốc eo ở khu vực tây nam bộ trải qua hơn ngàn.",
+              "asr_span": {
+                "video_id": "L21_V002",
+                "frame_start": 8550,
+                "frame_end": 9150,
+                "t_start": 285.0,
+                "t_end": 305.0
+              }
+            },
+            {
+              "idx": 1306,
+              "video_id": "L21_V002",
+              "frame_id": 8651,
+              "lexical_score": 1.0,
+              "ocr_text": "HIVS | 06:35:00 | HD",
+              "asr_text": "mở ra cơ hội lớn cho nông sản việt nam tiếp cận thị trường quốc tế thưa quý vị ngày 18/7 vừa qua tháp cổ vĩnh hưng ở huyện vĩnh lợi tỉnh bạc liêu đã chính thức được công nhận là di tích quốc gia đặc biệt tháp vĩnh hưng có kiến trúc mang dấu ấn cổ xưa còn sót lại khối nền văn hoá ốc eo ở khu vực tây nam bộ trải qua hơn ngàn.",
+              "asr_span": {
+                "video_id": "L21_V002",
+                "frame_start": 8550,
+                "frame_end": 9150,
+                "t_start": 285.0,
+                "t_end": 305.0
+              }
+            },
+            {
+              "idx": 1307,
+              "video_id": "L21_V002",
+              "frame_id": 8691,
+              "lexical_score": 1.0,
+              "ocr_text": "TVQ | 06:35:01 | HD",
+              "asr_text": "mở ra cơ hội lớn cho nông sản việt nam tiếp cận thị trường quốc tế thưa quý vị ngày 18/7 vừa qua tháp cổ vĩnh hưng ở huyện vĩnh lợi tỉnh bạc liêu đã chính thức được công nhận là di tích quốc gia đặc biệt tháp vĩnh hưng có kiến trúc mang dấu ấn cổ xưa còn sót lại khối nền văn hoá ốc eo ở khu vực tây nam bộ trải qua hơn ngàn.",
+              "asr_span": {
+                "video_id": "L21_V002",
+                "frame_start": 8550,
+                "frame_end": 9150,
+                "t_start": 285.0,
+                "t_end": 305.0
+              }
+            },
+            {
+              "idx": 1308,
+              "video_id": "L21_V002",
+              "frame_id": 8692,
+              "lexical_score": 1.0,
+              "ocr_text": "1179 | 06:35:01 | HD | glay | glay",
+              "asr_text": "mở ra cơ hội lớn cho nông sản việt nam tiếp cận thị trường quốc tế thưa quý vị ngày 18/7 vừa qua tháp cổ vĩnh hưng ở huyện vĩnh lợi tỉnh bạc liêu đã chính thức được công nhận là di tích quốc gia đặc biệt tháp vĩnh hưng có kiến trúc mang dấu ấn cổ xưa còn sót lại khối nền văn hoá ốc eo ở khu vực tây nam bộ trải qua hơn ngàn.",
+              "asr_span": {
+                "video_id": "L21_V002",
+                "frame_start": 8550,
+                "frame_end": 9150,
+                "t_start": 285.0,
+                "t_end": 305.0
+              }
+            }
+          ]
+        }
+      },
+      "seconds": 9.875
+    },
+    {
+      "query_id": "Q10",
+      "query": "Tìm phóng sự về đời sống gắn với cây dừa, có cảnh người dân thu hoạch dừa và giới thiệu sản phẩm, vật dụng hoặc nghề truyền thống được tạo ra từ cây dừa ở khu vực thuộc tỉnh Vĩnh Long hiện nay.",
+      "visual_context": "Tìm phóng sự về đời sống gắn với cây dừa, có cảnh người dân thu hoạch dừa và giới thiệu sản phẩm, vật dụng hoặc nghề truyền thống được tạo ra từ cây dừa ở khu vực thuộc tỉnh",
+      "historical_entities": [
+        {
+          "designation": "Bến Tre",
+          "confidence": 0.85,
+          "source_entity": "Vĩnh Long",
+          "relation_type": "merged-into"
+        }
+      ],
+      "lexical_hits_only": {
+        "Bến Tre": {
+          "ocr": [
+            {
+              "idx": 1289,
+              "video_id": "L21_V002",
+              "frame_id": 8182,
+              "lexical_score": 1.0,
+              "ocr_text": "TVQ | 06:34:44 | HD | đặc sản bên tre | Bưới Da Xanh | ĐẶC SẢN BẾN TRE | DẶC SẢN BẾN TRE"
+            },
+            {
+              "idx": 23372,
+              "video_id": "L21_V028",
+              "frame_id": 17341,
+              "lexical_score": 1.0,
+              "ocr_text": "71 | (m] | 4 | Homet | 1058, OVDL. | R | (zmc at) | (01 | 2 | TV | HD | 06:42:56 | 5/ux | giây | BẾN TRE: BẮT ĐƯỢC NGƯỜI ĐÀN ÔNG SAU 33 NĂM TRỐN TRUY NÀ"
+            },
+            {
+              "idx": 23373,
+              "video_id": "L21_V028",
+              "frame_id": 17342,
+              "lexical_score": 1.0,
+              "ocr_text": "4 | LSI | HIM | 06:42:56 | HD | 43 | RESIEL | giây | BẾN TRE: BẮT ĐƯỢC NGƯỜI ĐÀN ÔNG SAU 33 NĂM TRỐN TRUY NÃ"
+            },
+            {
+              "idx": 23374,
+              "video_id": "L21_V028",
+              "frame_id": 17408,
+              "lexical_score": 1.0,
+              "ocr_text": "q?23/4 | HIV | HD | 06:42:58 | L. | 13 | REWELL | giây | BẾN TRE: BẮT ĐƯỢC NGƯỜI ĐÀN ÔNG SAU 33 NĂM TRỐN TRUY NÃ"
+            },
+            {
+              "idx": 33490,
+              "video_id": "L22_V007",
+              "frame_id": 10150,
+              "lexical_score": 1.0,
+              "ocr_text": "HMT TIẾP THEO SÓNG NHIỆT KỲ LỤC Ở NAM CỰC bố nguyên nhân vụ tàu chở hàng va chạm phà trên sông Vàm Nao Bến Tre: Phân cán"
+            }
+          ],
+          "asr": [
+            {
+              "idx": 11761,
+              "video_id": "L21_V015",
+              "frame_id": 1146,
+              "lexical_score": 1.0,
+              "ocr_text": "H | TVQ | 06:31:07 | HD | giây",
+              "asr_text": "hoàn thành sớm hơn dự kiến 2 ngày thông tin vừa được bà trần thị kim uyên giám đốc công ty trách nhiệm hữu hạn bê ô tê cầu rạch miễu bến tre xác nhận như vậy trong khung giờ 22 giờ đến 4 giờ sáng ngày 14/8 lệnh cấm xe ô tô qua cầu rạch miễu không còn hiệu lực việc lưu thông qua cầu sẽ diễn ra bình thường.",
+              "asr_span": {
+                "video_id": "L21_V015",
+                "frame_start": 1140,
+                "frame_end": 1740,
+                "t_start": 38.0,
+                "t_end": 58.0
+              }
+            },
+            {
+              "idx": 11762,
+              "video_id": "L21_V015",
+              "frame_id": 1393,
+              "lexical_score": 1.0,
+              "ocr_text": "10 | HIMQ | HD | 06:31:15 | giây",
+              "asr_text": "hoàn thành sớm hơn dự kiến 2 ngày thông tin vừa được bà trần thị kim uyên giám đốc công ty trách nhiệm hữu hạn bê ô tê cầu rạch miễu bến tre xác nhận như vậy trong khung giờ 22 giờ đến 4 giờ sáng ngày 14/8 lệnh cấm xe ô tô qua cầu rạch miễu không còn hiệu lực việc lưu thông qua cầu sẽ diễn ra bình thường.",
+              "asr_span": {
+                "video_id": "L21_V015",
+                "frame_start": 1140,
+                "frame_end": 1740,
+                "t_start": 38.0,
+                "t_end": 58.0
+              }
+            },
+            {
+              "idx": 11763,
+              "video_id": "L21_V015",
+              "frame_id": 1394,
+              "lexical_score": 1.0,
+              "ocr_text": "HIVE | 06:31:15 | HD | LON",
+              "asr_text": "hoàn thành sớm hơn dự kiến 2 ngày thông tin vừa được bà trần thị kim uyên giám đốc công ty trách nhiệm hữu hạn bê ô tê cầu rạch miễu bến tre xác nhận như vậy trong khung giờ 22 giờ đến 4 giờ sáng ngày 14/8 lệnh cấm xe ô tô qua cầu rạch miễu không còn hiệu lực việc lưu thông qua cầu sẽ diễn ra bình thường.",
+              "asr_span": {
+                "video_id": "L21_V015",
+                "frame_start": 1140,
+                "frame_end": 1740,
+                "t_start": 38.0,
+                "t_end": 58.0
+              }
+            },
+            {
+              "idx": 11764,
+              "video_id": "L21_V015",
+              "frame_id": 1511,
+              "lexical_score": 1.0,
+              "ocr_text": "HIVE | 06:31:19 | HD | THỨ TẢI CẦU RẠCH MIẾU KẾT THÚC SỚM HƠN DỰ KIẾN 2 NGÀY, | giây | DỜ BỎ LỆNH CẨM XE Ổ TỔ",
+              "asr_text": "hoàn thành sớm hơn dự kiến 2 ngày thông tin vừa được bà trần thị kim uyên giám đốc công ty trách nhiệm hữu hạn bê ô tê cầu rạch miễu bến tre xác nhận như vậy trong khung giờ 22 giờ đến 4 giờ sáng ngày 14/8 lệnh cấm xe ô tô qua cầu rạch miễu không còn hiệu lực việc lưu thông qua cầu sẽ diễn ra bình thường.",
+              "asr_span": {
+                "video_id": "L21_V015",
+                "frame_start": 1140,
+                "frame_end": 1740,
+                "t_start": 38.0,
+                "t_end": 58.0
+              }
+            },
+            {
+              "idx": 11765,
+              "video_id": "L21_V015",
+              "frame_id": 1629,
+              "lexical_score": 1.0,
+              "ocr_text": "HIV | 06:31:23 | HD | giây",
+              "asr_text": "hoàn thành sớm hơn dự kiến 2 ngày thông tin vừa được bà trần thị kim uyên giám đốc công ty trách nhiệm hữu hạn bê ô tê cầu rạch miễu bến tre xác nhận như vậy trong khung giờ 22 giờ đến 4 giờ sáng ngày 14/8 lệnh cấm xe ô tô qua cầu rạch miễu không còn hiệu lực việc lưu thông qua cầu sẽ diễn ra bình thường.",
+              "asr_span": {
+                "video_id": "L21_V015",
+                "frame_start": 1140,
+                "frame_end": 1740,
+                "t_start": 38.0,
+                "t_end": 58.0
+              }
+            }
+          ]
+        }
+      },
+      "seconds": 4.576
+    },
+    {
+      "query_id": "Q11",
+      "query": "Tìm bản tin về một hòn đảo thuộc tỉnh An Giang hiện nay có tốc độ tăng trưởng du lịch nhanh, thu hút nhiều khách quốc tế và phát triển hệ thống cơ sở lưu trú, nghỉ dưỡng ven biển.",
+      "visual_context": "Tìm bản tin về một hòn đảo thuộc tỉnh có tốc độ tăng trưởng du lịch nhanh, thu hút nhiều khách quốc tế và phát triển hệ thống cơ sở lưu trú, nghỉ dưỡng ven biển",
+      "historical_entities": [
+        {
+          "designation": "Kiên Giang",
+          "confidence": 0.85,
+          "source_entity": "An Giang",
+          "relation_type": "merged-into"
+        }
+      ],
+      "lexical_hits_only": {
+        "Kiên Giang": {
+          "ocr": [
+            {
+              "idx": 1445,
+              "video_id": "L21_V002",
+              "frame_id": 15743,
+              "lexical_score": 1.0,
+              "ocr_text": "HTV | 06:41:34 | HD | TRỤ ẢNG TỆN ĐÀI PTTH KIÊN GIANG | giây | BỊ SẬP KHIẾN 2 NGƯỜI BỊ THƯƠNG"
+            },
+            {
+              "idx": 1447,
+              "video_id": "L21_V002",
+              "frame_id": 15799,
+              "lexical_score": 1.0,
+              "ocr_text": "HIV | 06:41:36 | HD | TRỤ ĂNG TỆN ĐÀI PTTH KIẾN GIANG | giây | BỊ SẬP KHIẾN 2 NGƯỜI BỊ THƯƠNG"
+            },
+            {
+              "idx": 1446,
+              "video_id": "L21_V002",
+              "frame_id": 15744,
+              "lexical_score": 1.0,
+              "ocr_text": "HTV | HD | 06:41:34 | TRỤ ĂNG TỆN ĐÀI PTTH KIÊN GIANG | giây | BỊ SẬP KHIẾN 2 NGƯỜI BỊ THƯƠNG"
+            },
+            {
+              "idx": 8527,
+              "video_id": "L21_V011",
+              "frame_id": 10740,
+              "lexical_score": 1.0,
+              "ocr_text": "HIVE | 06:38:58 | HD | giây | Ông | NGUYỄN HOÀNG TUẤN | ĐỘI QUÂN LÝ BẢO VỆ RỪNG, VƯỜN QUỐC GIA PHÚ QUỐC (KIÊN GIANG)"
+            },
+            {
+              "idx": 8528,
+              "video_id": "L21_V011",
+              "frame_id": 10779,
+              "lexical_score": 1.0,
+              "ocr_text": "HIVO | 06:38:59 | HD | giây | Ông | NGUYỄN HOÀNG TUẤN | ĐỘI QUÂN LÝ BẢO VỆ RỪNG, VƯỜN QUỐC GIA PHÚ QUỐC (KIÊN GIANG)"
+            }
+          ],
+          "asr": [
+            {
+              "idx": 1433,
+              "video_id": "L21_V002",
+              "frame_id": 14863,
+              "lexical_score": 1.0,
+              "ocr_text": "H | 1179 | HD | 06:41:05",
+              "asr_text": "nói chậm khiến ông bê ngã xuống đường bị xe kéo cán tử vong tại chỗ theo nhân chứng ông bê đã điều khiển xe máy rẽ trái nhưng rơi trúng điểm mù của xe đầu kéo nên tài xế không nhìn thấy dẫn tới tai nạn đáng tiếc hiện nguyên nhân vụ việc đang được điều tra xử lý hôm qua chủ ăng ten của đài phát thanh truyền hình tỉnh kiên giang bất.",
+              "asr_span": {
+                "video_id": "L21_V002",
+                "frame_start": 14820,
+                "frame_end": 15420,
+                "t_start": 494.0,
+                "t_end": 514.0
+              }
+            },
+            {
+              "idx": 1434,
+              "video_id": "L21_V002",
+              "frame_id": 14864,
+              "lexical_score": 1.0,
+              "ocr_text": "HTV | 06:41:05 | HD | 7811 | 002.06",
+              "asr_text": "nói chậm khiến ông bê ngã xuống đường bị xe kéo cán tử vong tại chỗ theo nhân chứng ông bê đã điều khiển xe máy rẽ trái nhưng rơi trúng điểm mù của xe đầu kéo nên tài xế không nhìn thấy dẫn tới tai nạn đáng tiếc hiện nguyên nhân vụ việc đang được điều tra xử lý hôm qua chủ ăng ten của đài phát thanh truyền hình tỉnh kiên giang bất.",
+              "asr_span": {
+                "video_id": "L21_V002",
+                "frame_start": 14820,
+                "frame_end": 15420,
+                "t_start": 494.0,
+                "t_end": 514.0
+              }
+            },
+            {
+              "idx": 1435,
+              "video_id": "L21_V002",
+              "frame_id": 14898,
+              "lexical_score": 1.0,
+              "ocr_text": "HMQ | 06:41:06 | HD | 002505",
+              "asr_text": "nói chậm khiến ông bê ngã xuống đường bị xe kéo cán tử vong tại chỗ theo nhân chứng ông bê đã điều khiển xe máy rẽ trái nhưng rơi trúng điểm mù của xe đầu kéo nên tài xế không nhìn thấy dẫn tới tai nạn đáng tiếc hiện nguyên nhân vụ việc đang được điều tra xử lý hôm qua chủ ăng ten của đài phát thanh truyền hình tỉnh kiên giang bất.",
+              "asr_span": {
+                "video_id": "L21_V002",
+                "frame_start": 14820,
+                "frame_end": 15420,
+                "t_start": 494.0,
+                "t_end": 514.0
+              }
+            },
+            {
+              "idx": 1436,
+              "video_id": "L21_V002",
+              "frame_id": 14932,
+              "lexical_score": 1.0,
+              "ocr_text": "HTV | 06:4107 | HD | 1002100",
+              "asr_text": "nói chậm khiến ông bê ngã xuống đường bị xe kéo cán tử vong tại chỗ theo nhân chứng ông bê đã điều khiển xe máy rẽ trái nhưng rơi trúng điểm mù của xe đầu kéo nên tài xế không nhìn thấy dẫn tới tai nạn đáng tiếc hiện nguyên nhân vụ việc đang được điều tra xử lý hôm qua chủ ăng ten của đài phát thanh truyền hình tỉnh kiên giang bất.",
+              "asr_span": {
+                "video_id": "L21_V002",
+                "frame_start": 14820,
+                "frame_end": 15420,
+                "t_start": 494.0,
+                "t_end": 514.0
+              }
+            },
+            {
+              "idx": 1437,
+              "video_id": "L21_V002",
+              "frame_id": 14933,
+              "lexical_score": 1.0,
+              "ocr_text": "68-01?2024 Năm 09:37:52 | HTV | 06:41:07 | HD",
+              "asr_text": "nói chậm khiến ông bê ngã xuống đường bị xe kéo cán tử vong tại chỗ theo nhân chứng ông bê đã điều khiển xe máy rẽ trái nhưng rơi trúng điểm mù của xe đầu kéo nên tài xế không nhìn thấy dẫn tới tai nạn đáng tiếc hiện nguyên nhân vụ việc đang được điều tra xử lý hôm qua chủ ăng ten của đài phát thanh truyền hình tỉnh kiên giang bất.",
+              "asr_span": {
+                "video_id": "L21_V002",
+                "frame_start": 14820,
+                "frame_end": 15420,
+                "t_start": 494.0,
+                "t_end": 514.0
+              }
+            }
+          ]
+        }
+      },
+      "seconds": 0.186
+    },
+    {
+      "query_id": "Q12",
+      "query": "Tìm phim tư liệu ghi lại nhịp sống đô thị tại trung tâm TP.HCM trong khoảng thập niên 1960–1970, với đường phố đông xe máy, hàng quán, người đi bộ và mặt tiền cửa hàng.",
+      "visual_context": "Tìm phim tư liệu ghi lại nhịp sống đô thị tại trung tâm trong khoảng thập niên 1960–1970, với đường phố đông xe máy, hàng quán, người đi bộ và mặt tiền cửa hàng",
+      "historical_entities": [
+        {
+          "designation": "Sài Gòn",
+          "confidence": 0.85,
+          "source_entity": "TP.HCM",
+          "relation_type": "historical-alias"
+        }
+      ],
+      "lexical_hits_only": {
+        "Sài Gòn": {
+          "ocr": [
+            {
+              "idx": 1244,
+              "video_id": "L21_V002",
+              "frame_id": 6425,
+              "lexical_score": 1.0,
+              "ocr_text": "plaza | sily | CHUNGUOI | ELDERLYSUPERMAN | TM | SHID | 12 | OGISHEND | LÔ MỖ KHU A, ĐÔ THỊ NAM SÀI GÒN, 0.7 | gephics | Philistic | 03"
+            },
+            {
+              "idx": 1940,
+              "video_id": "L21_V003",
+              "frame_id": 528,
+              "lexical_score": 1.0,
+              "ocr_text": "TV | Tầm men | 06:30:51 | HD | TINCHÍNH | MÙNG SINH | CHÚC | NHẬT | Bica | Bành | phi Hó đ | chl | Fthol | giây | TIỆC THÔI NỘI CHO BÉ HÀ MÃ | Ở THẢO CẨM VIÊN SÀI GÒN"
+            },
+            {
+              "idx": 1941,
+              "video_id": "L21_V003",
+              "frame_id": 529,
+              "lexical_score": 1.0,
+              "ocr_text": "H | TVS | 06:30:51 | HD | TINCHÍNH | giây | TIỆC THÔI NỘI CHO BÉ HÀ MÃ | Ở THẢO CẨM VIÊN SÀI GÒN"
+            },
+            {
+              "idx": 1939,
+              "video_id": "L21_V003",
+              "frame_id": 508,
+              "lexical_score": 1.0,
+              "ocr_text": "TV | Teamymen | 06:30:50 | HD | NH | CHÚC | MÙNG | SINH | NHẬT | Beca | pnh | 2 tha | TIỆC THÔI NỘI CHO BÉ HÀ MÃ | Ở THẢO CẨM VIÊN SÀI GÒN"
+            },
+            {
+              "idx": 1942,
+              "video_id": "L21_V003",
+              "frame_id": 542,
+              "lexical_score": 1.0,
+              "ocr_text": "H | TVQ | 06:30:51 | HD | TINCHÍNH | giây | TIỆC THÔI NỘI CHO BÉ HÀ MÃ | Ở THẢO CẨM VIÊN SÀI GÒN"
+            }
+          ],
+          "asr": [
+            {
+              "idx": 1937,
+              "video_id": "L21_V003",
+              "frame_id": 488,
+              "lexical_score": 1.0,
+              "ocr_text": "HTV | 06:30:49 | HD | D | THỦY ĐIỆN HÒA BÌNH | EVN",
+              "asr_text": "Thảo Cầm Viên Sài Gòn làm tiệc thôi nôi cho bé Hà Mã tên Ca ngôi xích đu này có thể ngắm toàn cảnh ba kênh sau khi yêu cầu các hồ thủy điện mở cửa xả lũ vào sáng 2/8 bộ trưởng bộ nông nghiệp và phát triển nông thôn lại.",
+              "asr_span": {
+                "video_id": "L21_V003",
+                "frame_start": 475,
+                "frame_end": 975,
+                "t_start": 19.0,
+                "t_end": 39.0
+              }
+            },
+            {
+              "idx": 1938,
+              "video_id": "L21_V003",
+              "frame_id": 489,
+              "lexical_score": 1.0,
+              "ocr_text": "TV | Teamyier | 06:30:49 | HD | MÙNG | SINH | CHÚC | NHẬT | BECA | Hồ Chf | 2 the",
+              "asr_text": "Thảo Cầm Viên Sài Gòn làm tiệc thôi nôi cho bé Hà Mã tên Ca ngôi xích đu này có thể ngắm toàn cảnh ba kênh sau khi yêu cầu các hồ thủy điện mở cửa xả lũ vào sáng 2/8 bộ trưởng bộ nông nghiệp và phát triển nông thôn lại.",
+              "asr_span": {
+                "video_id": "L21_V003",
+                "frame_start": 475,
+                "frame_end": 975,
+                "t_start": 19.0,
+                "t_end": 39.0
+              }
+            },
+            {
+              "idx": 1939,
+              "video_id": "L21_V003",
+              "frame_id": 508,
+              "lexical_score": 1.0,
+              "ocr_text": "TV | Teamymen | 06:30:50 | HD | NH | CHÚC | MÙNG | SINH | NHẬT | Beca | pnh | 2 tha | TIỆC THÔI NỘI CHO BÉ HÀ MÃ | Ở THẢO CẨM VIÊN SÀI GÒN",
+              "asr_text": "Thảo Cầm Viên Sài Gòn làm tiệc thôi nôi cho bé Hà Mã tên Ca ngôi xích đu này có thể ngắm toàn cảnh ba kênh sau khi yêu cầu các hồ thủy điện mở cửa xả lũ vào sáng 2/8 bộ trưởng bộ nông nghiệp và phát triển nông thôn lại.",
+              "asr_span": {
+                "video_id": "L21_V003",
+                "frame_start": 475,
+                "frame_end": 975,
+                "t_start": 19.0,
+                "t_end": 39.0
+              }
+            },
+            {
+              "idx": 1940,
+              "video_id": "L21_V003",
+              "frame_id": 528,
+              "lexical_score": 1.0,
+              "ocr_text": "TV | Tầm men | 06:30:51 | HD | TINCHÍNH | MÙNG SINH | CHÚC | NHẬT | Bica | Bành | phi Hó đ | chl | Fthol | giây | TIỆC THÔI NỘI CHO BÉ HÀ MÃ | Ở THẢO CẨM VIÊN SÀI GÒN",
+              "asr_text": "Thảo Cầm Viên Sài Gòn làm tiệc thôi nôi cho bé Hà Mã tên Ca ngôi xích đu này có thể ngắm toàn cảnh ba kênh sau khi yêu cầu các hồ thủy điện mở cửa xả lũ vào sáng 2/8 bộ trưởng bộ nông nghiệp và phát triển nông thôn lại.",
+              "asr_span": {
+                "video_id": "L21_V003",
+                "frame_start": 475,
+                "frame_end": 975,
+                "t_start": 19.0,
+                "t_end": 39.0
+              }
+            },
+            {
+              "idx": 1941,
+              "video_id": "L21_V003",
+              "frame_id": 529,
+              "lexical_score": 1.0,
+              "ocr_text": "H | TVS | 06:30:51 | HD | TINCHÍNH | giây | TIỆC THÔI NỘI CHO BÉ HÀ MÃ | Ở THẢO CẨM VIÊN SÀI GÒN",
+              "asr_text": "Thảo Cầm Viên Sài Gòn làm tiệc thôi nôi cho bé Hà Mã tên Ca ngôi xích đu này có thể ngắm toàn cảnh ba kênh sau khi yêu cầu các hồ thủy điện mở cửa xả lũ vào sáng 2/8 bộ trưởng bộ nông nghiệp và phát triển nông thôn lại.",
+              "asr_span": {
+                "video_id": "L21_V003",
+                "frame_start": 475,
+                "frame_end": 975,
+                "t_start": 19.0,
+                "t_end": 39.0
+              }
+            }
+          ]
+        }
+      },
+      "seconds": 0.612
+    },
+    {
+      "query_id": "Q13",
+      "query": "Tìm phóng sự về khách tham quan chụp ảnh trước cổng chính của một di tích lịch sử ở trung tâm TP.HCM, hiện được gọi là Hội trường Thống Nhất, đồng thời nhắc lại sự kiện xe tăng tiến vào khuôn viên ngày 30 tháng 4 năm 1975.",
+      "visual_context": "Tìm phóng sự về khách tham quan chụp ảnh trước cổng chính của một di tích lịch sử ở trung tâm TP.HCM, hiện được gọi là , đồng thời nhắc lại sự kiện xe tăng tiến vào khuôn viên ngày 30 tháng 4 năm 1975",
+      "historical_entities": [
+        {
+          "designation": "Dinh Độc Lập",
+          "confidence": 0.85,
+          "source_entity": "Hội trường Thống Nhất",
+          "relation_type": "historical-alias"
+        }
+      ],
+      "lexical_hits_only": {
+        "Dinh Độc Lập": {
+          "ocr": [
+            {
+              "idx": 104208,
+              "video_id": "L25_V087",
+              "frame_id": 36934,
+              "lexical_score": 1.0,
+              "ocr_text": "THORNHIED CHUYÊN ĐỀ VỊ TRÍ ĐỊA LÍ. PHẠM VI LÃNH THỔ. BIẾN ĐÔNG THANHMEN III BIỂN ĐÔNG VÀ ĐẢO VIỆT NAM Tăng cường hợp tác trong giải quyết các vấn đề về biển, thềm lục địa Biển Đông là biển chung của nhiều nước, vì vậy cần tăng cường đối thoại, hợp tác để đảm bảo ổn định ĐỘC LẬP DÂN TỘC và bảo vệ lợi ích chính đáng. TOÀN VỆN LÃNH THỔ Công dân việt nam có bồn phận bảo về vùng biển và hải đảo của đất nước. DÀO HOÀNG SA HUÔNG SA Là vấn đề có ý nghĩa lâu dài và then chốt trong giải quyết các vấn đề về biển và thềm lục địa. QUYẾT TÂM BẢO VỆ BIẾN ĐẢO QUÊ HƯƠNG THẦY TRẦN NGỌC ANH CHƯƠNG TRÌNH ÔN THỊ THPT 2024: MÔN ĐỊA LÝ: CĐ1 Trường THPT chuyên Trần Đại Nghĩa, TP.HCM VÌ TRÍ ĐỊA LÝ, PHẠM VÌ LÃNH THỔ, BIÊN ĐỒNG"
+            },
+            {
+              "idx": 1037008,
+              "video_id": "L25_V087",
+              "frame_id": 36500,
+              "lexical_score": 1.0,
+              "ocr_text": "THORNINES\nCHUYÊN ĐỀ\nVỊ TRÍ ĐỊA LÍ. PHẠM VI LÃNH THỔ. BIẾN ĐÔNG\nTHANHNIEN\nIII BIỂN ĐÔNG VÀ ĐẢO VIỆT NAM\n6\nTăng\ncường hợp tác trong giải quyết các vấn đề về\nbiển,\nthềm lục địa\nBiển Đông là biển chung của nhiều nước, vì vậy cần\ntăng cường đối thoại\nhợp\ntác để đảm bảo ổn định\nĐỘC LẬP DÂN TỘC\nvà bảo vệ lợi ích chính đáng.\nTOÀN VEN LÃNH THỔ\nCông\ndân việt nam có bồn phận bảo vệ vùng biển\nvà hải đảo của đất nước.\npào\nHOÀNG SA\nƯỜNG SA\nLà vấn đề có ý nghĩa lâu dài và then chốt trong\ngiải\nquyết\ncác vấn đề về biển và thềm lục địa.\nQUYẾT TÂM BẢO VỆ BIỂN ĐẢO QUÊ HƯƠNG\nTHẦY TRẦN NGỌC ANH\nCHƯƠNG TRÌNH ÔN THỊ THPT 2024: MÔN ĐỊA LÝ: CĐI\nTrường THPT chuyên Trần Đại Nghĩa, TP.HCM\nVỊ TRÍ ĐỊA LÝ, PHẠM VÌ LÃNH THỔ, BIỂN ĐÔNG"
+            },
+            {
+              "idx": 1037009,
+              "video_id": "L25_V087",
+              "frame_id": 36934,
+              "lexical_score": 1.0,
+              "ocr_text": "THORNHIED\nCHUYÊN ĐỀ\nVỊ TRÍ ĐỊA LÍ. PHẠM VI LÃNH THỔ, BIẾN ĐÔNG\nTHANHHIEN\nIII BIỂN ĐÔNG VÀ ĐẢO VIỆT NAM\n6\nTăng\ncường hợp tác trong\ngiải\nquyết các vấn đề về\nbiển,\nthềm lục địa\nBiển Đông là biển chung của nhiều nước, vì vậy cần\ntăng cường đối thoại\nhợp\ntác để đảm bảo ổn định\nĐỘC LẬP DÂN TỘC\nvà bảo vệ lợi ích chính đáng.\nTOÀN VỆN LÃNH THỔ\nCông\ndân việt nam có bồn phận bảo vệ vùng biển\nvà hải đảo của đất nước.\nDÀO\nHOÀNG SA\nHƯỜNG SA\nLà vấn đề có ý nghĩa lâu dài và then chốt trong\ngiải\nquyết\ncác vấn đề về biển và thềm lục địa.\nQUYẾT TÂM BẢO VỆ BIẾN ĐẢO QUÊ HƯƠNG\nTHẦY TRẦN NGỌC ANH\nCHƯƠNG TRÌNH ÔN THỊ THPT 2024: MÔN ĐỊA LÝ CĐ1\nTrường THPT chuyên Trần Đại Nghĩa, TP.HCM\nVỊ TRÍ ĐỊA LÝ, PHẠM VI LÃNH THỔ, BIỂN ĐÔNG"
+            },
+            {
+              "idx": 11314,
+              "video_id": "L21_V014",
+              "frame_id": 19093,
+              "lexical_score": 0.8,
+              "ocr_text": "ỦY BAN NHÂN DÂN | CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM | THÀNH PHỐ HỒ CHÍ MINH | Độc lập | Tự do | Hạnh phúc | HIM | SỞ GIÁO DỤC VÀ ĐÀO TẠO | OBALISTED | Số: 4811/SGDĐT-KTKĐ | Hồ Chí Minh, | ngày 07 | tháng 8 năm 2024 | Về xác minh văn | bằng | tốt nghiệp cấp ba bồ lúc văn hóa | của | Ống | Vương | Tấn Việt | Kính | gửi: | Ban Tôn | giáo | Chính phủ - Bộ Nội vụ | Ngày 30 | tháng | 7 năm 2024, Sở Giáo dục và Đào tạo có buổi làm việc với | đoàn kiếm tra của Ban Tôn giáo Chính phủ | Bộ Nội vụ | thông | qua | giấy giới thiệu | Số 856/GGT-TGCP về việc xác minh | quá | trình học tập | ông | Vương Tấn Việt; | Qua buổi làm việc, Sở Giáo dục và Đảo tạo đã phối hợp đoàn kiểm tra rà | soát toàn bộ hồ sơ gồm danh sách thí sinh tốt nghiệp bồ túc THPT và danh sách | ghi tên | ghi | điểm của tất cả thí sinh dự thi khóa ngày 06 | tháng | 6 năm 1989. | Kết thúc ở | quá | Kết thúc quá trinh kiếm tra, Sở Giáo dục và Đảo tạo Thành | phố | Hồ Chí Minh | xác nhận kết nhận kết quả rà soát hồ sơ thi tốt nghiệp THPT của | Ông | Vương Tấn | Việt sinh năm 1959 như sau: | Không | có tên trong danh sách dự thi và | bảng | ghi | tên ghi điểm trong kỳ | Thành | phổ"
+            },
+            {
+              "idx": 11313,
+              "video_id": "L21_V014",
+              "frame_id": 19040,
+              "lexical_score": 0.8,
+              "ocr_text": "ỦY BAN NHÂN DÂN | CỌNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM | THÀNH PHỐ HỒ CHÍ MINH | Độc lập | Tự do | Hạnh phúc | HIVE | SỞ GIÁO DỤC VÀ ĐÀO TẠO | ORAISTED | Số: 4811/SGDĐT-KTKĐ | Thành | phổ | Hồ Chí Minh. | ngày 07 | tháng 8 năm 2024 | Về xác minh văn | tốt nghiệp cấp ba bố túc vẫn hóa | của | Ống | Vương Tẩn Việt | Kinh gửi: Ban Tôn | giáo | Chính phủ | Bộ Nội vụ | Ngày 30 | 7 năm 2024, Sở Giáo dục và Đào tạo có buổi làm việc với trị | đoàn kiểm tra của Ban Tôn giáo Chính phủ - Bộ Nội vụ | thông | qua | giấy t | giới | thiệu | SỐ 856/GGT-TGCP VỀ VIỆC XÁC MINH | quá | trình học tập | ông | Vương Tấn Việt; | Qua buối làm việc, Sở Giáo dục và Đào tạo đã phối hợp đoàn kiểm | tra | soát toàn bộ hồ sơ gồm danh sách thí sinh tốt nghiệp bổ túc THPT và danh sách | ghi | tên ghi điểm của tất cả thí sinh dự thi khóa ngày 06 trị | tháng | 6 năm 1989. | Kết thúc 6 | quả | Trình kiếm tra, Sở Giáo dục và Đảo tạo Thành | 1 phổ i | Hồ Chí Minh | xác nhận kết nhận kết quả rà soát hồ sơ thi tốt nghiệp THPT của | Ông | Vương | Tấn | Việt sinh năm 1959 như sau: | có tên trong danh sách dự thi và báng ghi tên ghi điểm trong kỳ | thi tốt nghiệp bổ túc văn hóa cấp ba năm 1989 của Sở Giáo dục và Đảo tạo | Thành | Hồ Chí Mính; | Không | bằng | tháng | phố"
+            }
+          ],
+          "asr": [
+            {
+              "idx": 316244,
+              "video_id": "L30_V087",
+              "frame_id": 494,
+              "lexical_score": 1.0,
+              "ocr_text": "tuoitrery Herbalife? Mong người trẻ yêu thích và lan tóa văn hóa đọc",
+              "asr_text": "không thi đường sắt khổng lồ ta tận hưởng những phút giây thư giãn vô cùng tuyệt vời đường sắt nguyễn văn bình toà lạc ngay trung tâm thành phố nằm ở hướng đối diện dinh độc lập và cách phố tây bùi viện chỉ khoảng km đây là một trong những địa điểm mới lạ thu hút đông đảo người dân du khách và đặc biệt.",
+              "asr_span": {
+                "video_id": "L30_V087",
+                "frame_start": 475,
+                "frame_end": 975,
+                "t_start": 19.0,
+                "t_end": 39.0
+              }
+            },
+            {
+              "idx": 316245,
+              "video_id": "L30_V087",
+              "frame_id": 495,
+              "lexical_score": 1.0,
+              "ocr_text": "HANT ozans Herbalife% Mong người trẻ yêu thích và lan tỏa Groupy văn hóa đọc",
+              "asr_text": "không thi đường sắt khổng lồ ta tận hưởng những phút giây thư giãn vô cùng tuyệt vời đường sắt nguyễn văn bình toà lạc ngay trung tâm thành phố nằm ở hướng đối diện dinh độc lập và cách phố tây bùi viện chỉ khoảng km đây là một trong những địa điểm mới lạ thu hút đông đảo người dân du khách và đặc biệt.",
+              "asr_span": {
+                "video_id": "L30_V087",
+                "frame_start": 475,
+                "frame_end": 975,
+                "t_start": 19.0,
+                "t_end": 39.0
+              }
+            },
+            {
+              "idx": 316246,
+              "video_id": "L30_V087",
+              "frame_id": 587,
+              "lexical_score": 1.0,
+              "ocr_text": "THÍCH NHẤT HẠNH THÍCH NHA HANH THÍCH NHẤT HẠNH biểu biện của Vinesleương Giện Bác Tư snl Sách gối đậu Ma Sa sphooner Yphucognambook",
+              "asr_text": "không thi đường sắt khổng lồ ta tận hưởng những phút giây thư giãn vô cùng tuyệt vời đường sắt nguyễn văn bình toà lạc ngay trung tâm thành phố nằm ở hướng đối diện dinh độc lập và cách phố tây bùi viện chỉ khoảng km đây là một trong những địa điểm mới lạ thu hút đông đảo người dân du khách và đặc biệt.",
+              "asr_span": {
+                "video_id": "L30_V087",
+                "frame_start": 475,
+                "frame_end": 975,
+                "t_start": 19.0,
+                "t_end": 39.0
+              }
+            },
+            {
+              "idx": 316247,
+              "video_id": "L30_V087",
+              "frame_id": 679,
+              "lexical_score": 1.0,
+              "ocr_text": "NHẤT HẠNH THỊCH NHẤT HẠNH THỊCH NHẤT HẠNH THICH NHA ned chanpals thabra Lê hiện raking Quân rhuing Bác Đ canto Sách gối đà Ma Sah Yphoongnambook JAMES C",
+              "asr_text": "không thi đường sắt khổng lồ ta tận hưởng những phút giây thư giãn vô cùng tuyệt vời đường sắt nguyễn văn bình toà lạc ngay trung tâm thành phố nằm ở hướng đối diện dinh độc lập và cách phố tây bùi viện chỉ khoảng km đây là một trong những địa điểm mới lạ thu hút đông đảo người dân du khách và đặc biệt.",
+              "asr_span": {
+                "video_id": "L30_V087",
+                "frame_start": 475,
+                "frame_end": 975,
+                "t_start": 19.0,
+                "t_end": 39.0
+              }
+            },
+            {
+              "idx": 316248,
+              "video_id": "L30_V087",
+              "frame_id": 680,
+              "lexical_score": 1.0,
+              "ocr_text": "tucitrery Thao NĂM UNONHALL VAV LỢ QUYỀN DO",
+              "asr_text": "không thi đường sắt khổng lồ ta tận hưởng những phút giây thư giãn vô cùng tuyệt vời đường sắt nguyễn văn bình toà lạc ngay trung tâm thành phố nằm ở hướng đối diện dinh độc lập và cách phố tây bùi viện chỉ khoảng km đây là một trong những địa điểm mới lạ thu hút đông đảo người dân du khách và đặc biệt.",
+              "asr_span": {
+                "video_id": "L30_V087",
+                "frame_start": 475,
+                "frame_end": 975,
+                "t_start": 19.0,
+                "t_end": 39.0
+              }
+            }
+          ]
+        }
+      },
+      "seconds": 17.772
+    },
+    {
+      "query_id": "Q14",
+      "query": "Tìm phóng sự về các doanh nghiệp sản xuất linh kiện và phát triển công nghiệp hỗ trợ tại TP.HCM, có cảnh dây chuyền máy móc và kỹ sư hoặc công nhân vận hành thiết bị.",
+      "visual_context": "Tìm phóng sự về các doanh nghiệp sản xuất linh kiện và phát triển công nghiệp hỗ trợ tại TP.HCM, có cảnh dây chuyền máy móc và kỹ sư hoặc công nhân vận hành thiết bị.",
+      "historical_entities": [],
+      "lexical_hits_only": {},
+      "seconds": 0.001
+    }
+  ]
+}

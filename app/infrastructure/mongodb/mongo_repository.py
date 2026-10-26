@@ -3,6 +3,7 @@ import re
 import logging
 from typing import Optional, Any
 from pymongo import MongoClient, ASCENDING
+from app.domain.lexical_matching import lexical_score, phrase_pattern
 
 logger = logging.getLogger(__name__)
 
@@ -118,294 +119,214 @@ class MongoMetadataRepository:
                 except Exception as cache_err:
                     logger.warning("Could not load local frames cache (%s)", cache_err)
 
+            asr_cache = os.path.join("data", "local_cache", "asr.json")
+            if os.path.exists(asr_cache):
+                try:
+                    import json
+                    with open(asr_cache, encoding="utf-8") as f:
+                        self._memory_asr_store = json.load(f)
+                except (OSError, ValueError) as exc:
+                    logger.warning("Could not load ASR cache: %s", type(exc).__name__)
+
     # ---------------------------------------------------------------------------
     # 1. CORE OCR SEARCH (Atlas Search $search + Single Roundtrip Projection)
     # ---------------------------------------------------------------------------
-    def search_ocr(
-        self,
-        query: str,
-        limit: int = 100,
-        max_edits: Optional[int] = 1,
-        prefix_length: int = 1,
-        video_id: Optional[str] = None,
-    ) -> list[dict[str, Any]]:
-        """
-        Tìm kiếm mờ toàn văn (Fuzzy Full-text Search) trên trường ocr_text.
-        Trả về trực tiếp danh sách keyframe documents đầy đủ trường trong 1 lượt gọi duy nhất.
-        """
-        if not query or not str(query).strip():
+    def _lexical_documents(self, collection, memory_docs, query, fields, limit, max_edits, video_id):
+        """Rank full-phrase evidence consistently; unrelated token hits never consume top-k."""
+        if not query or not str(query).strip() or limit <= 0:
             return []
+        query = str(query).strip()
+        max_edits = 1 if max_edits else 0
 
-        clean_query = str(query).strip()
+        def scored(docs):
+            results = []
+            for doc in docs:
+                if video_id and str(doc.get("video_id") or doc.get("L")) != str(video_id):
+                    continue
+                score = max((lexical_score(query, doc.get(f, ""), max_edits) for f in fields), default=0)
+                if score:
+                    results.append({**doc, "score": score, "lexical_score": score})
+            return sorted(results, key=lambda d: -d["lexical_score"])
 
-        # 1. Thử Atlas Search ($search) trên index ocr_search
-        if self.collection is not None:
-            try:
-                search_text: dict[str, Any] = {
-                    "query": clean_query,
-                    "path": "ocr_text",
-                }
-                if max_edits is not None and max_edits > 0:
-                    search_text["fuzzy"] = {
-                        "maxEdits": max_edits,
-                        "prefixLength": prefix_length,
-                    }
+        if collection is None:
+            return scored(memory_docs)[:limit]
+        # Atlas supplies fuzzy candidates. Validate the complete phrase after retrieval.
+        # The local fallback below recovers exact matches even when Atlas token hits fill its pool.
+        atlas_results = []
+        try:
+            search = {"query": query, "path": fields[0], "matchCriteria": "all"}
+            if max_edits:
+                search["fuzzy"] = {"maxEdits": 1, "prefixLength": 0}
+            pipeline = [{"$search": {"index": "asr_search" if fields[0] == "text" else "ocr_search", "text": search}}]
+            if video_id:
+                pipeline.append({"$match": {"$or": [{"video_id": str(video_id)}, {"L": str(video_id)}]}})
+            pipeline.extend([{"$limit": max(limit * 3, 100)}, {"$project": {"_id": 0}}])
+            atlas_results = scored(collection.aggregate(pipeline))
+        except Exception as exc:
+            logger.debug("Atlas lexical search unavailable: %s", type(exc).__name__)
 
-                pipeline: list[dict[str, Any]] = [
-                    {"$search": {"index": "ocr_search", "text": search_text}}
-                ]
+        if len(atlas_results) >= limit and atlas_results[limit - 1]["lexical_score"] == 1.0:
+            return atlas_results[:limit]
+
+        # Exact phrases first, fuzzy phrases second. Do not LIMIT a word-wise OR scan.
+        candidates = []
+        try:
+            for edits in range(max_edits + 1):
+                conditions = {"$or": [{field: {"$regex": phrase_pattern(query, edits), "$options": "i"}} for field in fields]}
                 if video_id:
-                    pipeline.append({"$match": {"$or": [{"video_id": str(video_id)}, {"L": str(video_id)}]}})
-
-                pipeline.extend([
-                    {"$limit": limit},
-                    {"$project": {
-                        "_id": 0,
-                        "idx": 1,
-                        "video_id": 1,
-                        "frame_id": 1,
-                        "path": 1,
-                        "video_url": 1,
-                        "ocr_text": 1,
-                        "fps": 1,
-                        "frame_stamp": 1,
-                        "objects": 1,
-                        "detection": 1,
-                        "score": {"$meta": "searchScore"},
-                    }}
-                ])
-                results = list(self.collection.aggregate(pipeline))
-                if results:
-                    return results
-            except Exception as e:
-                logger.debug("Atlas Search on ocr_search unavailable (%s). Falling back to Regex.", e)
-
-            # 2. Fallback sang Regex đơn kỳ (Single Projection Query)
-            try:
-                tokens = [w.strip() for w in re.split(r'[,;]+', clean_query) if w.strip()]
-                pattern = "|".join(re.escape(t) for t in tokens) if tokens else re.escape(clean_query)
-                filter_query: dict[str, Any] = {
-                    "$or": [
-                        {"ocr_text": {"$regex": pattern, "$options": "i"}},
-                        {"text": {"$regex": pattern, "$options": "i"}},
-                        {"text_description": {"$regex": pattern, "$options": "i"}},
-                    ]
-                }
-                if video_id:
-                    filter_query = {
-                        "$and": [
-                            {"$or": [{"video_id": str(video_id)}, {"L": str(video_id)}]},
-                            filter_query
-                        ]
-                    }
-
-                cursor = self.collection.find(filter_query, {"_id": 0}).limit(limit)
-                res_list = list(cursor)
-                for i, d in enumerate(res_list):
-                    if "score" not in d:
-                        d["score"] = round(float(max(0.2, 1.0 - (i * 0.01))), 4)
-                return res_list
-            except Exception as regex_err:
-                logger.error("OCR Regex search failed: %s", regex_err)
-                return []
-
-        # 3. Fallback bộ nhớ (In-Memory)
-        results = []
-        pattern = re.escape(clean_query)
-        for doc in self._memory_store.values():
-            if video_id and str(doc.get("video_id") or doc.get("L")) != str(video_id):
-                continue
-            text_val = f"{doc.get('ocr_text', '')} {doc.get('text', '')}"
-            if re.search(pattern, text_val, re.IGNORECASE):
-                results.append(doc)
-                if len(results) >= limit:
+                    conditions = {"$and": [conditions, {"$or": [{"video_id": str(video_id)}, {"L": str(video_id)}]}]}
+                candidates.extend(scored(collection.find(conditions, {"_id": 0}).limit(limit)))
+                if len(candidates) >= limit:
                     break
-        return results
+        except Exception as exc:
+            logger.warning("Local lexical search failed: %s", type(exc).__name__)
+        unique = {}
+        for doc in sorted(candidates + atlas_results, key=lambda d: -d["lexical_score"]):
+            key = (doc.get("idx"), doc.get("video_id"), doc.get("frame_start"),
+                   doc.get("frame_end"), doc.get("t_start"), doc.get("t_end"))
+            unique.setdefault(key, doc)
+        return list(unique.values())[:limit]
 
-    # ---------------------------------------------------------------------------
-    # 2. CORE ASR SEARCH (Atlas Search $search + Keyframe Span Mapping)
-    # ---------------------------------------------------------------------------
-    def search_asr(
-        self,
-        query: str,
-        limit: int = 100,
-        max_edits: Optional[int] = 1,
-        prefix_length: int = 1,
-        video_id: Optional[str] = None,
-    ) -> list[dict[str, Any]]:
+    def search_ocr(self, query: str, limit: int = 100, max_edits: Optional[int] = 1,
+                   prefix_length: int = 1, video_id: Optional[str] = None) -> list[dict[str, Any]]:
+        return self._lexical_documents(
+            self.collection, self._memory_store.values(), query,
+            ("ocr_text", "text"), limit, max_edits, video_id,
+        )
+
+    @staticmethod
+    def _frame_in_span(frame, span):
+        if str(frame.get("video_id") or frame.get("L")) != str(span.get("video_id")):
+            return False
+        if span.get("frame_start") is not None and span.get("frame_end") is not None:
+            fid = frame.get("frame_id")
+            return fid is not None and float(span["frame_start"]) <= float(fid) <= float(span["frame_end"])
+        if span.get("t_start") is None or span.get("t_end") is None:
+            return False
+        timestamp = frame.get("frame_stamp")
+        if timestamp is None and frame.get("fps") and frame.get("frame_id") is not None:
+            timestamp = float(frame["frame_id"]) / float(frame["fps"])
+        return timestamp is not None and float(span["t_start"]) <= float(timestamp) <= float(span["t_end"])
+
+    def candidate_name_evidence(self, frames, terms, nearby_seconds=12.0):
+        """Check retrieved scenes directly, avoiding global lexical top-k truncation.
+
+        ASR outside the actual frame span is explicitly marked nearby and discounted.
+        A place mentioned elsewhere in a long news video never labels the whole video.
         """
-        Tìm kiếm mờ (Fuzzy Search) trên trường text của asr_metadata,
-        sau đó ánh xạ trực tiếp sang các keyframe documents nằm trong khoảng [frame_start, frame_end].
+        if not frames or not terms:
+            return {}
+        frames = {f['idx']: dict(f) for f in frames if f.get('idx') is not None}
+        for doc in self.get_by_indices(list(frames)):
+            if doc.get('idx') in frames:
+                for field in ('ocr_text', 'text', 'asr_text'):
+                    if doc.get(field):
+                        frames[doc['idx']][field] = doc[field]
+        videos = {str(f.get('video_id') or f.get('L')) for f in frames.values()}
+        spans_by_video = {}
+        if self.asr_collection is not None:
+            try:
+                patterns = [phrase_pattern(name) for name, _ in terms]
+                condition = {'video_id': {'$in': list(videos)},
+                             'text': {'$regex': '|'.join(patterns), '$options': 'i'}}
+                spans = list(self.asr_collection.find(condition, {'_id': 0}).limit(10000).max_time_ms(8000))
+            except Exception as exc:
+                logger.warning('Candidate ASR lookup failed: %s', type(exc).__name__)
+                spans = []
+        else:
+            spans = self._memory_asr_store
+        for span in spans:
+            vid = str(span.get('video_id'))
+            if vid in videos:
+                spans_by_video.setdefault(vid, []).append(span)
+        evidence = {}
+        for idx, frame in frames.items():
+            target = {}
+            def consider(text, modality, scope='frame', distance=0.0, span=None):
+                for name, confidence in terms:
+                    match = lexical_score(name, text, 1)
+                    weighted = confidence * match * (1 if scope == 'frame' else .65)
+                    key = f'{modality}_evidence'
+                    if weighted > target.get(key, {}).get('weighted_score', 0):
+                        target[key] = dict(designation=name, confidence=confidence, match_score=match,
+                                           weighted_score=weighted, scope=scope, distance_seconds=round(distance, 2))
+                        target[f'{modality}_text'] = text
+                        if span:
+                            target['asr_span'] = {k: span[k] for k in ('video_id', 'frame_start', 'frame_end', 't_start', 't_end') if k in span}
+            consider(frame.get('ocr_text') or frame.get('text') or '', 'ocr')
+            consider(frame.get('asr_text') or '', 'asr')
+            for span in spans_by_video.get(str(frame.get('video_id') or frame.get('L')), []):
+                if self._frame_in_span(frame, span):
+                    consider(span.get('text', ''), 'asr', span=span)
+                    continue
+                fps = frame.get('fps')
+                timestamp = frame.get('frame_stamp')
+                if timestamp is None and fps and frame.get('frame_id') is not None:
+                    timestamp = frame['frame_id'] / fps
+                start, end = span.get('t_start'), span.get('t_end')
+                if (start is None or end is None) and fps and span.get('frame_start') is not None and span.get('frame_end') is not None:
+                    start, end = span['frame_start'] / fps, span['frame_end'] / fps
+                if timestamp is not None and start is not None and end is not None:
+                    distance = max(float(start) - float(timestamp), float(timestamp) - float(end), 0)
+                    if distance <= nearby_seconds:
+                        consider(span.get('text', ''), 'asr', 'nearby', distance, span)
+            if target:
+                evidence[idx] = target
+        return evidence
+
+    def search_asr(self, query: str, limit: int = 100, max_edits: Optional[int] = 1,
+                   prefix_length: int = 1, video_id: Optional[str] = None,
+                   keyframe_provider=None) -> list[dict[str, Any]]:
+        """Map each matched transcript to ALL indexed frames inside its actual span.
+
+        keyframe_provider can supply Qdrant frames for videos missing from OCR.
+        No first-frame/whole-video proxy and no guessed FPS are used.
         """
-        if not query or not str(query).strip():
+        if not query or not str(query).strip() or limit <= 0:
             return []
-
-        clean_query = str(query).strip()
-        tokens = [w.strip() for w in re.split(r'[\s,.;:!?\-+]+', clean_query) if len(w.strip()) >= 2]
-        if not tokens:
-            tokens = [clean_query]
-
-        asr_col = self.asr_collection if self.asr_collection is not None else (self.db["asr"] if self.db is not None else None)
-        target_ocr_col = self.collection if self.collection is not None else (self.db["ocr"] if self.db is not None else None)
-
-        if asr_col is not None and target_ocr_col is not None:
-            asr_docs: list[dict[str, Any]] = []
-
-            # 1. Thử Atlas Search ($search) trên index asr_search
-            try:
-                search_text: dict[str, Any] = {
-                    "query": clean_query,
-                    "path": "text",
-                }
-                if max_edits is not None and max_edits > 0:
-                    search_text["fuzzy"] = {
-                        "maxEdits": max_edits,
-                        "prefixLength": prefix_length,
-                    }
-
-                asr_pipeline: list[dict[str, Any]] = [
-                    {"$search": {"index": "asr_search", "text": search_text}}
-                ]
-                if video_id:
-                    asr_pipeline.append({"$match": {"video_id": str(video_id)}})
-                asr_pipeline.extend([
-                    {"$limit": 50},
-                    {"$project": {
-                        "_id": 0,
-                        "video_id": 1,
-                        "frame_start": 1,
-                        "frame_end": 1,
-                        "t_start": 1,
-                        "t_end": 1,
-                        "text": 1,
-                        "score": {"$meta": "searchScore"},
-                    }}
-                ])
-                asr_docs = list(asr_col.aggregate(asr_pipeline))
-            except Exception as e:
-                logger.debug("Atlas Search on asr_search unavailable (%s). Falling back to Regex.", e)
-
-            # 2. Fallback sang Regex Search trên ASR
-            if not asr_docs:
-                try:
-                    token_conds = [{"text": {"$regex": re.escape(t), "$options": "i"}} for t in tokens[:8]]
-                    filter_q: dict[str, Any] = {}
-                    if video_id:
-                        filter_q["video_id"] = str(video_id)
-
-                    if len(tokens) > 1:
-                        asr_q = {"$and": [filter_q, {"$or": token_conds}]} if filter_q else {"$or": token_conds}
-                    else:
-                        asr_q = {"$and": [filter_q, token_conds[0]]} if filter_q else token_conds[0]
-
-                    cursor = asr_col.find(
-                        asr_q,
-                        {"_id": 0, "video_id": 1, "frame_start": 1, "frame_end": 1, "t_start": 1, "t_end": 1, "text": 1}
-                    ).limit(50)
-                    asr_docs = list(cursor)
-
-                    def score_asr_doc(doc: dict[str, Any]) -> float:
-                        doc_text = str(doc.get("text", "")).lower()
-                        if clean_query.lower() in doc_text:
-                            return 10.0 + len(clean_query)
-                        return sum(1.0 for t in tokens if t.lower() in doc_text)
-
-                    asr_docs.sort(key=score_asr_doc, reverse=True)
-                except Exception as asr_err:
-                    logger.error("ASR search query failed: %s", asr_err)
-                    return []
-
-            if not asr_docs:
-                return []
-
-            # 3. Ánh xạ các khoảng ASR sang keyframes trong 1 câu truy vấn gộp duy nhất
-            frame_conditions = []
-            seen_spans = set()
-            asr_text_map: dict[tuple[str, int, int], str] = {}
-
-            for doc in asr_docs[:30]:
-                v_id = str(doc.get("video_id", "")).strip()
-                f_start = doc.get("frame_start", 0)
-                f_end = doc.get("frame_end", 0)
-                if not f_start and not f_end and "t_start" in doc:
-                    f_start = int(doc.get("t_start", 0) * 25)
-                    f_end = int(doc.get("t_end", 0) * 25)
-
-                if v_id and (v_id, f_start, f_end) not in seen_spans:
-                    seen_spans.add((v_id, f_start, f_end))
-                    frame_conditions.append({
-                        "$or": [{"video_id": v_id}, {"L": v_id}],
-                        "frame_id": {"$gte": max(0, f_start - 25), "$lte": f_end + 25}
-                    })
-                    asr_text_map[(v_id, f_start, f_end)] = doc.get("text", "")
-
-            if not frame_conditions:
-                return []
-
-            try:
-                cursor = target_ocr_col.find(
-                    {"$or": frame_conditions},
-                    {"_id": 0}
-                ).limit(limit)
-                keyframe_docs = list(cursor)
-
-                matched_vids = {str(kf.get("video_id") or kf.get("L") or "").strip() for kf in keyframe_docs}
-                for (span_vid, span_start, span_end), text_val in asr_text_map.items():
-                    if span_vid not in matched_vids:
-                        # Fallback: nếu không có frame trong cửa sổ hẹp, tìm frame gần nhất của video trong bảng
-                        near_frame = target_ocr_col.find_one(
-                            {
-                                "$or": [{"video_id": span_vid}, {"L": span_vid}],
-                                "frame_id": {"$gte": max(0, span_start - 300), "$lte": span_end + 300}
-                            },
-                            {"_id": 0}
-                        )
-                        if not near_frame:
-                            near_frame = target_ocr_col.find_one(
-                                {"$or": [{"video_id": span_vid}, {"L": span_vid}]},
-                                {"_id": 0}
-                            )
-                        if near_frame and "idx" in near_frame:
-                            fallback_doc = dict(near_frame)
-                            fallback_doc["asr_text"] = text_val
-                            fallback_doc["score"] = 0.90
-                            keyframe_docs.append(fallback_doc)
-                            matched_vids.add(span_vid)
-
-                # 4. Chỉ giữ lại duy nhất 1 frame đầu tiên (frame sớm nhất) cho mỗi đoạn ASR span
-                span_frames: dict[tuple[str, int, int], list[dict[str, Any]]] = {k: [] for k in asr_text_map}
-                for kf in keyframe_docs:
-                    v_id = str(kf.get("video_id") or kf.get("L") or "").strip()
-                    f_id = int(kf.get("frame_id") or kf.get("idx") or 0)
-                    for (span_vid, span_start, span_end), text_val in asr_text_map.items():
-                        if span_vid == v_id and (span_start - 50 <= f_id <= span_end + 50):
-                            kf["asr_text"] = text_val
-                            if "score" not in kf:
-                                kf["score"] = 0.95
-                            span_frames[(span_vid, span_start, span_end)].append(kf)
-                            break
-
-                final_asr_keyframes = []
-                seen_indices = set()
-                for span_key in asr_text_map:
-                    matched_list = span_frames.get(span_key, [])
-                    if matched_list:
-                        # Sắp xếp lấy duy nhất 1 frame đầu tiên (frame_id nhỏ nhất) của phân đoạn ASR này
-                        matched_list.sort(key=lambda x: int(x.get("frame_id") or x.get("idx") or 0))
-                        first_kf = matched_list[0]
-                        kf_idx = first_kf.get("idx")
-                        if kf_idx is None or kf_idx not in seen_indices:
-                            if kf_idx is not None:
-                                seen_indices.add(kf_idx)
-                            final_asr_keyframes.append(first_kf)
-
-                return final_asr_keyframes[:limit]
-            except Exception as kf_err:
-                logger.error("Mapping ASR to keyframes failed: %s", kf_err)
-                return []
-
-        # 4. Fallback bộ nhớ (In-Memory)
-        return []
+        spans = self._lexical_documents(
+            self.asr_collection, self._memory_asr_store, query, ("text",),
+            max(limit, 100), max_edits, video_id,
+        )
+        matches = {}
+        for span in spans:
+            vid = span.get("video_id")
+            if not vid:
+                continue
+            if self.collection is not None:
+                condition = {"$or": [{"video_id": str(vid)}, {"L": str(vid)}]}
+                if span.get("frame_start") is not None and span.get("frame_end") is not None:
+                    condition["frame_id"] = {"$gte": span["frame_start"], "$lte": span["frame_end"]}
+                elif span.get("t_start") is not None and span.get("t_end") is not None:
+                    condition["frame_stamp"] = {"$gte": span["t_start"], "$lte": span["t_end"]}
+                else:
+                    continue
+                frames = list(self.collection.find(condition, {"_id": 0}).limit(limit))
+            else:
+                frames = [f for f in self._memory_store.values() if self._frame_in_span(f, span)]
+            if keyframe_provider is not None:
+                frames += keyframe_provider(span, limit)
+            for frame in frames:
+                idx = frame.get("idx")
+                if idx is None or not self._frame_in_span(frame, span):
+                    continue
+                if idx not in matches or span["lexical_score"] > matches[idx]["lexical_score"]:
+                    matches[idx] = {**frame, "asr_text": span.get("text", ""),
+                                    "score": span["lexical_score"], "lexical_score": span["lexical_score"],
+                                    "asr_span": {k: span[k] for k in ("video_id", "frame_start", "frame_end", "t_start", "t_end") if k in span}}
+            # Spans are already sorted by lexical strength; subsequent weaker
+            # matches cannot improve a full candidate pool.
+            if len(matches) >= limit:
+                break
+        # Also support caches where ASR was already joined onto frames.
+        if self.asr_collection is None:
+            for frame in self._memory_store.values():
+                if video_id and str(frame.get("video_id")) != str(video_id):
+                    continue
+                score = lexical_score(query, frame.get("asr_text", ""), 1 if max_edits else 0)
+                if score and frame.get("idx") not in matches:
+                    matches[frame["idx"]] = {**frame, "score": score, "lexical_score": score}
+        return sorted(matches.values(), key=lambda d: (-d["lexical_score"], str(d.get("video_id", "")), d.get("frame_id", 0)))[:limit]
 
     # ---------------------------------------------------------------------------
     # 3. VIDEO-SCOPED HELPERS (Dùng cho bài toán TRAKE & Filter video_id)
@@ -660,7 +581,7 @@ class MongoMetadataRepository:
                 logger.error("Objects/detection search failed: %s", e)
 
         # Fallback in-memory
-        if not matched_indices and not self.collection:
+        if not matched_indices and self.collection is None:
             for idx, doc in self._memory_store.items():
                 if self._match_in_memory(doc, detection, objects, operator, text, asr_text, video_id):
                     matched_indices.append(idx)
@@ -669,14 +590,38 @@ class MongoMetadataRepository:
 
         return list(dict.fromkeys(matched_indices))[:k]
 
+    def filter_metadata_indices(self, indices=None, *, objects=None, detection=None,
+                                operator="AND", video_id=None, k=100):
+        """Structured constraints, evaluated independently of ranked OCR/ASR lists."""
+        if indices == []:
+            return []
+        if self.collection is not None:
+            conditions = []
+            if indices is not None:
+                conditions.append({"idx": {"$in": list(indices)}})
+            if video_id:
+                conditions.append({"$or": [{"video_id": str(video_id)}, {"L": str(video_id)}]})
+            for field, values in (("objects", objects), ("detection", detection)):
+                if values:
+                    parts = [{field: {"$regex": phrase_pattern(v), "$options": "i"}} for v in values]
+                    conditions.append({"$or" if operator == "OR" else "$and": parts})
+            query = {"$and": conditions} if conditions else {}
+            return [d["idx"] for d in self.collection.find(query, {"idx": 1, "_id": 0}).limit(k) if "idx" in d]
+        allowed = set(indices) if indices is not None else None
+        return [idx for idx, doc in self._memory_store.items()
+                if (allowed is None or idx in allowed)
+                and self._match_in_memory(doc, detection, objects, operator, None, None, video_id)][:k]
+
     def _match_in_memory(self, doc, detection, objects, operator, text, asr_text, video_id):
         """Khớp dữ liệu bộ nhớ cục bộ khi không có kết nối cơ sở dữ liệu."""
         if video_id and str(doc.get("video_id") or doc.get("L")) != str(video_id):
             return False
 
-        if objects:
-            doc_objs = str(doc.get("objects", ""))
-            matches = [bool(re.search(re.escape(o), doc_objs, re.IGNORECASE)) for o in objects]
+        for field, values in (("objects", objects), ("detection", detection)):
+            if not values:
+                continue
+            doc_objs = str(doc.get(field, ""))
+            matches = [bool(re.search(phrase_pattern(o), doc_objs, re.IGNORECASE)) for o in values]
             if operator == "AND" and not all(matches):
                 return False
             if operator == "OR" and not any(matches):

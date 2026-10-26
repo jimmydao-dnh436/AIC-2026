@@ -47,6 +47,7 @@ const dresRequest = (method, path, options = {}) => {
 export const checkHealth  = ()       => API.get('/health')
 export const listVideos   = ()       => API.get('/videos')
 export const searchFrames = (data)   => API.post('/search', data)
+export const resolveCrossTemporalQuery = (data) => API.post('/search/resolve', data)
 export const answerQA     = (data)   => API.post('/qa/answer', data)
 export const alignTRAKE            = (data) => API.post('/trake/align', data)
 export const getTrakeSpanKeyframes = (videoId, firstFrame, lastFrame, margin = 15) =>

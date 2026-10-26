@@ -2,12 +2,13 @@ import React, { useState, useEffect, useCallback, useRef } from 'react'
 import { message, Pagination, Select, Spin, Tag } from 'antd'
 import styles from './Jobs.module.css'
 import Infor from './Infor'
+import { validateResolution, reusableResolution } from './resolution'
 import YoutubePlayer from './YoutubePlayer'
 import AnsModal from './AnsModal'
 import AnsboxKIS from './AnsboxKIS'
 import AnsboxQA from './AnsboxQA'
 import AnsboxTRAKE from './AnsboxTRAKE'
-import { searchFrames, listVideos, checkHealth, answerQA, alignTRAKE, getTrakeSpanKeyframes, dresLogin, dresGetEvaluations, getDresBaseUrl, setDresBaseUrl } from './api'
+import { searchFrames, resolveCrossTemporalQuery, listVideos, checkHealth, answerQA, alignTRAKE, getTrakeSpanKeyframes, dresLogin, dresGetEvaluations, getDresBaseUrl, setDresBaseUrl } from './api'
 
 const { Option } = Select
 
@@ -31,6 +32,8 @@ function normalizeResult(r) {
     colors:          payload.colors ?? r.colors ?? [],
     ocr_text:        payload.ocr_text ?? r.ocr_text ?? r.text ?? '',
     asr_text:        payload.asr_text ?? r.asr_text ?? '',
+    ocr_evidence:    r.ocr_evidence ?? payload.ocr_evidence ?? null,
+    asr_evidence:    r.asr_evidence ?? payload.asr_evidence ?? null,
     text_desc:       payload.text_description ?? r.text_description ?? '',
     video_url:       payload.video_url ?? r.video_url ?? null,
     frame_stamp:     payload.frame_stamp ?? r.frame_stamp ?? null,
@@ -173,7 +176,7 @@ export default function Jobs() {
         _saveBL('trake', next)
         return next
       })
-      message.warning(`🚫 Đã ẩn video ${vid} khỏi đề xuất TRAKE! Bấm "Search TRAKE" để tìm video thay thế.`, 3)
+      message.warning(` Đã ẩn video ${vid} khỏi đề xuất TRAKE! Bấm "Search TRAKE" để tìm video thay thế.`, 3)
       return
     }
     const key = makeBlKey(item)
@@ -185,7 +188,7 @@ export default function Jobs() {
       _saveBL(tab, next)
       return next
     })
-    message.warning(`🚫 Đã loại ${item.video_id} #${item.frame_id} — Search lại để tìm frame mới!`, 3)
+    message.warning(` Đã loại ${item.video_id} #${item.frame_id} — Search lại để tìm frame mới!`, 3)
   }, [taskType])
 
   // Thêm toàn bộ danh sách frame hiện tại vào blacklist (cho KIS / QA)
@@ -206,7 +209,7 @@ export default function Jobs() {
       _saveBL(tab, next)
       return next
     })
-    message.warning(`🚫 Đã thêm toàn bộ ${items.length} frame hiện tại vào blacklist! Bấm "Search tìm frame mới" để model tìm tiếp.`, 4)
+    message.warning(` Đã thêm toàn bộ ${items.length} frame hiện tại vào blacklist! Bấm "Search tìm frame mới" để model tìm tiếp.`, 4)
   }, [taskType])
 
   const removeFromBlacklist = useCallback((key) => {
@@ -234,7 +237,7 @@ export default function Jobs() {
       setTrakeBlacklist(new Map())
       _saveBL('trake', new Map())
       setBlExpanded(false)
-      message.success(`✅ Đã khôi phục toàn bộ ${blSize} video TRAKE!`)
+      message.success(` Đã khôi phục toàn bộ ${blSize} video TRAKE!`)
       return
     }
     const tab = taskType === 'qa' ? 'qa' : 'kis'
@@ -242,7 +245,7 @@ export default function Jobs() {
     setter(new Map())
     _saveBL(tab, new Map())
     setBlExpanded(false)
-    message.success(`✅ Đã khôi phục toàn bộ ${blSize} frames — kết quả tiếp theo sẽ tìm trần đầy đủ!`)
+    message.success(` Đã khôi phục toàn bộ ${blSize} frames — kết quả tiếp theo sẽ tìm trần đầy đủ!`)
   }, [taskType])
 
   const getExcludeIds = (tab) => {
@@ -374,7 +377,7 @@ export default function Jobs() {
     a.click()
     document.body.removeChild(a)
     URL.revokeObjectURL(url)
-    message.success(`💾 Đã xuất file ${filename}!`)
+    message.success(` Đã xuất file ${filename}!`)
   }
 
   // Chuyển đổi toàn bộ Notepad giữa chế độ ms và frameID
@@ -414,7 +417,7 @@ export default function Jobs() {
       })
     })
     setNotepadUnitMode(targetUnit)
-    message.success(`🔄 Đã quy đổi toàn bộ danh sách sang chế độ ${targetUnit === 'ms' ? 'Miligiây (ms)' : 'Frame ID'}!`)
+    message.success(` Đã quy đổi toàn bộ danh sách sang chế độ ${targetUnit === 'ms' ? 'Miligiây (ms)' : 'Frame ID'}!`)
   }
 
   const notepadReorder = () => {
@@ -526,7 +529,7 @@ export default function Jobs() {
       },
       onCopy: (code) => {
         navigator.clipboard.writeText(code)
-        message.success(`✅ Đã copy mã nộp: ${code}`)
+        message.success(` Đã copy mã nộp: ${code}`)
       }
     })
   }, [selectTrakeCandidate, handleUpdateTrakeEvent])
@@ -556,7 +559,7 @@ export default function Jobs() {
         evaluationStatus: activeEval?.status || 'N/A',
       }
       setDresSession(session)
-      message.success(`✅ Đăng nhập DRES thành công! Session: ${sessionId.slice(0, 12)}...`)
+      message.success(` Đăng nhập DRES thành công! Session: ${sessionId.slice(0, 12)}...`)
     } catch (err) {
       const msg = err?.response?.data?.description ?? err?.response?.data?.message ?? err.message
       message.error('Lỗi đăng nhập DRES: ' + msg)
@@ -589,6 +592,299 @@ export default function Jobs() {
   // ── API Health Check ───────────────────────────────────────────────────────
   const [apiOk, setApiOk] = useState(null)
   const [serverModel, setServerModel] = useState('JINA')
+
+  // ── Cross-Temporal Entity Disambiguation State ─────────────────────────────
+  const [crossTemporalEnabled, setCrossTemporalEnabled] = useState(true)
+  const [crossTemporalMode, setCrossTemporalMode] = useState('province_expansion')
+  const [crossTemporalPlan, setCrossTemporalPlan] = useState(null)
+  const [planKey, setPlanKey] = useState('')
+  const currentPlanKey = JSON.stringify([taskType, (taskType === 'qa' ? qaQuery : kisQuery).trim()])
+  const activePlanKey = useRef(currentPlanKey)
+  activePlanKey.current = currentPlanKey
+  useEffect(() => {
+    setCrossTemporalPlan(null)
+    setCrossTemporalCustomJson(false)
+    setPlanKey('')
+  }, [currentPlanKey])
+  const [crossTemporalLoading, setCrossTemporalLoading] = useState(false)
+  const [crossTemporalCustomJson, setCrossTemporalCustomJson] = useState(false)
+  const [showJsonModal, setShowJsonModal] = useState(false)
+  const [jsonInputText, setJsonInputText] = useState('')
+  const [showLlmConfig, setShowLlmConfig] = useState(false)
+
+  const [llmProvider, setLlmProvider] = useState(() => {
+    try { return localStorage.getItem('aic_llm_provider') || 'gemini' } catch { return 'gemini' }
+  })
+  const [llmModel, setLlmModel] = useState(() => {
+    try { return localStorage.getItem('aic_llm_model') || 'gemini-2.5-flash' } catch { return 'gemini-2.5-flash' }
+  })
+  const [llmApiKey, setLlmApiKey] = useState(() => {
+    try { return localStorage.getItem('aic_llm_api_key') || '' } catch { return '' }
+  })
+  const [llmBaseUrl, setLlmBaseUrl] = useState(() => {
+    try { return localStorage.getItem('aic_llm_base_url') || '' } catch { return '' }
+  })
+
+  const updateLlmSetting = (key, value) => {
+    try {
+      if (value) localStorage.setItem(`aic_llm_${key}`, value)
+      else localStorage.removeItem(`aic_llm_${key}`)
+    } catch {}
+  }
+
+  const handleResolveQuery = useCallback(async () => {
+    const q = (taskType === 'qa' ? qaQuery : kisQuery).trim()
+    if (!q) {
+      message.warning('Vui lòng nhập nội dung mô tả sự kiện trước khi phân giải!')
+      return
+    }
+    setCrossTemporalLoading(true)
+    try {
+      const resp = await resolveCrossTemporalQuery({
+        query_text: q,
+        cross_temporal_mode: crossTemporalMode,
+        skip_llm: llmProvider === 'offline',
+        llm_provider: llmProvider,
+        llm_model: llmModel || undefined,
+        llm_api_key: llmApiKey || undefined,
+        llm_base_url: llmBaseUrl || undefined,
+      })
+      if (activePlanKey.current !== currentPlanKey) return
+      const plan = validateResolution(resp.data || resp)
+      setPlanKey(currentPlanKey)
+      setCrossTemporalPlan(plan)
+      setCrossTemporalCustomJson(false)
+      const count = plan.historical_entities?.length || 0
+      if (count > 0) {
+        message.success(`Đã phân giải ${count} định danh lịch sử liên quan!`)
+      } else {
+        message.info('Không phát hiện thực thể lịch sử / sáp nhập đặc biệt nào cho truy vấn này.')
+      }
+    } catch (err) {
+      message.error(err.response?.data?.detail || err.message || 'Lỗi khi phân giải thực thể')
+    } finally {
+      setCrossTemporalLoading(false)
+    }
+  }, [taskType, kisQuery, qaQuery, llmProvider, llmModel, llmApiKey, llmBaseUrl, currentPlanKey, planKey])
+
+  const handleCopyJson = useCallback(() => {
+    if (!crossTemporalPlan) {
+      message.warning('Chưa có kết quả phân giải để copy!')
+      return
+    }
+    const jsonStr = JSON.stringify(crossTemporalPlan, null, 2)
+    Promise.resolve().then(() => navigator.clipboard.writeText(jsonStr))
+      .then(() => message.success(' Đã copy kết quả phân giải dạng JSON vào clipboard!'))
+      .catch(() => message.error('Không thể copy vào clipboard'))
+  }, [crossTemporalPlan])
+
+  const handleOpenJsonModal = useCallback(() => {
+    setJsonInputText(crossTemporalPlan ? JSON.stringify(crossTemporalPlan, null, 2) : '')
+    setShowJsonModal(true)
+  }, [crossTemporalPlan])
+
+  const handleApplyJson = useCallback(() => {
+    try {
+      const parsed = validateResolution(JSON.parse(jsonInputText))
+      setPlanKey(currentPlanKey)
+      setCrossTemporalPlan(parsed)
+      setCrossTemporalCustomJson(true)
+      setShowJsonModal(false)
+      message.success(` Đã nạp JSON thành công! (${parsed.historical_entities.length} định danh lịch sử) - Sẽ không gọi API LLM khi search.`)
+    } catch (err) {
+      message.error(`JSON không hợp lệ: ${err.message}`)
+    }
+  }, [jsonInputText, currentPlanKey])
+
+  const handleClearCustomJson = useCallback(() => {
+    setCrossTemporalPlan(null)
+    setCrossTemporalCustomJson(false)
+    message.info('Đã xóa JSON nạp sẵn. Hệ thống sẽ tự động phân giải ở lần tìm kiếm tiếp theo.')
+  }, [])
+
+  const [newEntityName, setNewEntityName] = useState('')
+  const [addingEntity, setAddingEntity] = useState(false)
+
+  const handleAddManualEntity = () => {
+    if (!newEntityName.trim()) {
+      setAddingEntity(false)
+      return
+    }
+    const currentQuery = (taskType === 'qa' ? qaQuery : kisQuery).trim()
+    const nextPlan = crossTemporalPlan ? { ...crossTemporalPlan } : { visual_context: currentQuery, historical_entities: [] }
+    nextPlan.historical_entities = [
+      ...(nextPlan.historical_entities || []),
+      {
+        designation: newEntityName.trim(),
+        confidence: 0.9,
+        source_entity: '',
+        relation_type: 'historical-alias'
+      }
+    ]
+    setPlanKey(currentPlanKey)
+    setCrossTemporalPlan(nextPlan)
+    setCrossTemporalCustomJson(true)
+    setNewEntityName('')
+    setAddingEntity(false)
+    message.success(`Đã thêm địa danh lịch sử "${newEntityName.trim()}"!`)
+  }
+
+  const renderCrossTemporalPanel = () => (
+    <section className={styles.resolutionPanel} aria-label="Phân giải thực thể">
+      <div className={styles.resolutionHeader}>
+        <label className={styles.resolutionToggle}>
+          <input type="checkbox" checked={crossTemporalEnabled} onChange={e => setCrossTemporalEnabled(e.target.checked)} />
+          Tìm cả tên tỉnh cũ
+        </label>
+        <span className={styles.resolutionBadge}>{llmProvider === 'offline' ? 'Quy tắc ngoại tuyến' : `${llmProvider} / ${llmModel || 'Mặc định'}`}</span>
+      </div>
+      {crossTemporalEnabled && <>
+        <p className={styles.resolutionHint}>Tìm bằng tỉnh mới, mở rộng sang các tỉnh cũ và giữ nội dung cảnh. Sao chép JSON để lưu và dùng lại.</p>
+        <div className={styles.resolutionActions}>
+          <button type="button" className={styles.btnPrimary} onClick={handleResolveQuery} disabled={crossTemporalLoading || kisLoading || qaLoading}>
+            {crossTemporalLoading ? 'Đang phân giải…' : 'Phân giải trước'}
+          </button>
+          <button type="button" onClick={handleCopyJson} disabled={!crossTemporalPlan}>Sao chép JSON</button>
+          <button type="button" onClick={handleOpenJsonModal}>Nạp JSON</button>
+          <button type="button" onClick={() => setShowLlmConfig(!showLlmConfig)} aria-expanded={showLlmConfig}>Cấu hình API</button>
+          {crossTemporalPlan && <button type="button" onClick={handleClearCustomJson}>Xóa kết quả phân giải</button>}
+        </div>
+        {showLlmConfig && <div className={styles.resolutionConfig}>
+          <label>Nhà cung cấp
+            <Select value={llmProvider} onChange={val => {
+              setLlmProvider(val)
+              updateLlmSetting('provider', val)
+              const defaults = { gemini: 'gemini-2.5-flash', openai: 'gpt-4o-mini', deepseek: 'deepseek-chat', openrouter: '', custom: '', offline: '' }
+              setLlmModel(defaults[val])
+              updateLlmSetting('model', defaults[val])
+              setLlmBaseUrl('')
+              updateLlmSetting('base_url', '')
+              setLlmApiKey('')
+              updateLlmSetting('api_key', '')
+            }}>
+              <Option value="gemini">Google Gemini</Option>
+              <Option value="openai">OpenAI</Option>
+              <Option value="deepseek">DeepSeek</Option>
+              <Option value="openrouter">OpenRouter</Option>
+              <Option value="custom">API tùy chỉnh / Ollama</Option>
+              <Option value="offline">Quy tắc ngoại tuyến</Option>
+            </Select>
+          </label>
+          {llmProvider !== 'offline' && <>
+            <label>Tên model<input value={llmModel} onChange={e => { setLlmModel(e.target.value); updateLlmSetting('model', e.target.value) }} placeholder="Nhập tên model" /></label>
+            <label>API key<input type="password" value={llmApiKey} onChange={e => { setLlmApiKey(e.target.value); updateLlmSetting('api_key', e.target.value) }} placeholder="Để trống để dùng cấu hình máy chủ" autoComplete="off" /></label>
+          </>}
+          {['custom', 'openrouter'].includes(llmProvider) && <label>Địa chỉ API<input value={llmBaseUrl} onChange={e => { setLlmBaseUrl(e.target.value); updateLlmSetting('base_url', e.target.value) }} placeholder={llmProvider === 'custom' ? 'http://localhost:11434/v1' : 'https://openrouter.ai/api/v1'} /></label>}
+        </div>}
+        {crossTemporalPlan && <div className={styles.resolutionOutput}>
+          <p className={styles.resolutionStatus}>{crossTemporalCustomJson ? 'Đang dùng JSON đã nạp hoặc chỉnh sửa.' : crossTemporalPlan.resolver_source === 'province_catalog' ? 'Tra bảng tỉnh mới / tỉnh cũ, không gọi LLM.' : 'Đã có kết quả phân giải.'} Tìm lại cùng truy vấn sẽ dùng lại kết quả này.</p>
+          <h4>Ngữ cảnh hình ảnh</h4>
+          <p className={styles.visualContext}>{crossTemporalPlan.visual_context}</p>
+          <div className={styles.resolutionHeader}>
+            <h4>Tên cũ dùng để tìm kiếm <span className={styles.resolutionBadge}>{crossTemporalPlan.historical_entities.length}</span></h4>
+            <button type="button" onClick={() => setAddingEntity(!addingEntity)}>Thêm tên</button>
+          </div>
+          {addingEntity && <div className={styles.resolutionActions}>
+            <input aria-label="Tên lịch sử" value={newEntityName} maxLength={160} onChange={e => setNewEntityName(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') handleAddManualEntity() }} placeholder="Ví dụ: Hậu Giang" />
+            <button type="button" onClick={handleAddManualEntity} disabled={crossTemporalPlan.historical_entities.length >= 16}>Thêm</button>
+            <button type="button" onClick={() => { setAddingEntity(false); setNewEntityName('') }}>Hủy</button>
+          </div>}
+          {crossTemporalPlan.historical_entities.length === 0 ? <p className={styles.resolutionHint}>Không có tên lịch sử cần bổ sung. Hệ thống giữ nguyên truy vấn và vẫn tái sử dụng JSON này.</p> :
+            <div className={styles.entityList}>{crossTemporalPlan.historical_entities.map((item, idx) => (
+              <div className={styles.entityRow} key={`${item.designation}-${idx}`}>
+                <div><strong>{item.designation}</strong><p>{item.source_entity || 'Thêm thủ công'} · {item.relation_type || 'Liên quan lịch sử'}</p></div>
+                <span className={styles.entityConfidence}>Tin cậy {(item.confidence * 100).toFixed(0)}%</span>
+                <button type="button" aria-label={`Xóa ${item.designation}`} onClick={() => {
+                  setCrossTemporalPlan({ ...crossTemporalPlan, historical_entities: crossTemporalPlan.historical_entities.filter((_, i) => i !== idx) })
+                  setCrossTemporalCustomJson(true)
+                }}>Xóa</button>
+              </div>
+            ))}</div>}
+        </div>}
+      </>}
+    </section>
+  )
+
+  const renderJsonModal = () => {
+    if (!showJsonModal) return null
+    return (
+      <div style={{
+        position: 'fixed',
+        top: 0, left: 0, right: 0, bottom: 0,
+        background: 'rgba(0,0,0,0.55)',
+        zIndex: 9999,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: '20px'
+      }}>
+        <div style={{
+          background: '#fff',
+          borderRadius: '8px',
+          width: '640px',
+          maxWidth: '95vw',
+          maxHeight: '90vh',
+          display: 'flex',
+          flexDirection: 'column',
+          boxShadow: '0 8px 24px rgba(0,0,0,0.25)',
+          padding: '20px'
+        }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
+            <h3 style={{ margin: 0, fontSize: '16px', color: '#531dab', display: 'flex', alignItems: 'center', gap: '8px' }}>
+               Nạp JSON Phân Giải Thực Thể (Tiết kiệm gọi API)
+            </h3>
+            <button
+              onClick={() => setShowJsonModal(false)}
+              style={{ background: 'none', border: 'none', fontSize: '20px', cursor: 'pointer', color: '#8c8c8c' }}
+            >
+              Đóng
+            </button>
+          </div>
+
+          <p style={{ fontSize: '12.5px', color: '#595959', margin: '0 0 10px 0', lineHeight: '1.4' }}>
+            Dán kết quả JSON đã lưu từ lần tìm kiếm trước (hoặc tự nhập theo schema) vào đây. Khi tìm kiếm, hệ thống sẽ nạp trực tiếp danh sách thực thể lịch sử này để khớp OCR/ASR mà <strong>KHÔNG cần gọi API LLM</strong>.
+          </p>
+
+          <textarea
+            value={jsonInputText}
+            onChange={e => setJsonInputText(e.target.value)}
+            placeholder={`{\n  "visual_context": "vườn trầu lá xanh mướt",\n  "historical_entities": [\n    {\n      "designation": "Hậu Giang",\n      "confidence": 0.85,\n      "source_entity": "Cần Thơ",\n      "relation_type": "merged-into"\n    }\n  ]\n}`}
+            style={{
+              flex: 1,
+              minHeight: '240px',
+              fontFamily: 'monospace',
+              fontSize: '12.5px',
+              padding: '10px',
+              borderRadius: '6px',
+              border: '1.5px solid #d9d9d9',
+              outline: 'none',
+              resize: 'vertical',
+              background: '#fafafa'
+            }}
+            spellCheck={false}
+          />
+
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '16px' }}>
+            <button
+              className={styles.btnSecondary}
+              onClick={() => setShowJsonModal(false)}
+              style={{ padding: '6px 16px' }}
+            >
+              Hủy
+            </button>
+            <button
+              className={styles.btnPrimary}
+              onClick={handleApplyJson}
+              style={{ padding: '6px 20px', background: '#52c41a' }}
+            >
+               Áp dụng JSON
+            </button>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
 
   useEffect(() => {
     checkHealth()
@@ -659,8 +955,19 @@ export default function Jobs() {
         asr_query: kisAsrQuery.trim() || undefined,
         traffic_filter: trafficFilter,
         exclude_point_ids: excludeIds.length > 0 ? excludeIds : undefined,
+        cross_temporal_mode: crossTemporalEnabled ? crossTemporalMode : 'original',
+        skip_llm: !crossTemporalEnabled || llmProvider === 'offline' || Boolean(reusableResolution(crossTemporalEnabled, crossTemporalPlan, planKey, currentPlanKey)),
+        custom_resolution: reusableResolution(crossTemporalEnabled, crossTemporalPlan, planKey, currentPlanKey),
+        llm_provider: llmProvider,
+        llm_model: llmModel || undefined,
+        llm_api_key: llmApiKey || undefined,
+        llm_base_url: llmBaseUrl || undefined,
       }
       const resp = await searchFrames(payload)
+      if (resp.data?.cross_temporal_resolution && activePlanKey.current === currentPlanKey) {
+        setPlanKey(currentPlanKey)
+        setCrossTemporalPlan(resp.data.cross_temporal_resolution)
+      }
       const raw = resp.data?.results ?? []
       const norm = raw.map(normalizeResult).filter(Boolean)
       setKisResults(norm)
@@ -671,7 +978,7 @@ export default function Jobs() {
     } finally {
       setKisLoading(false)
     }
-  }, [kisQuery, kisOcrQuery, kisAsrQuery, kisVideoFilter, topK, model, kisBlacklist, buildKisTrafficFilter])
+  }, [kisQuery, kisOcrQuery, kisAsrQuery, kisVideoFilter, topK, model, kisBlacklist, buildKisTrafficFilter, crossTemporalEnabled, crossTemporalMode, crossTemporalPlan, crossTemporalCustomJson, llmProvider, llmModel, llmApiKey, llmBaseUrl, currentPlanKey, planKey])
 
   // ── Do Search for QA ───────────────────────────────────────────────────────
   const doQaSearch = useCallback(async () => {
@@ -691,8 +998,19 @@ export default function Jobs() {
         top_k: Number(topK) || 20,
         model: model,
         exclude_point_ids: excludeIds.length > 0 ? excludeIds : undefined,
+        cross_temporal_mode: crossTemporalEnabled ? crossTemporalMode : 'original',
+        skip_llm: !crossTemporalEnabled || llmProvider === 'offline' || Boolean(reusableResolution(crossTemporalEnabled, crossTemporalPlan, planKey, currentPlanKey)),
+        custom_resolution: reusableResolution(crossTemporalEnabled, crossTemporalPlan, planKey, currentPlanKey),
+        llm_provider: llmProvider,
+        llm_model: llmModel || undefined,
+        llm_api_key: llmApiKey || undefined,
+        llm_base_url: llmBaseUrl || undefined,
       })
       const qaData = resp.data || {}
+      if (qaData.cross_temporal_resolution && activePlanKey.current === currentPlanKey) {
+        setPlanKey(currentPlanKey)
+        setCrossTemporalPlan(qaData.cross_temporal_resolution)
+      }
       if (qaData.ok === false) {
         message.warning(qaData.error || 'Khong tim thay du lieu phu hop de tra loi.')
       } else {
@@ -708,7 +1026,7 @@ export default function Jobs() {
     } finally {
       setQaLoading(false)
     }
-  }, [qaQuery, qaOcrQuery, qaAsrQuery, qaVideoFilter, topK, model, qaBlacklist])
+  }, [qaQuery, qaOcrQuery, qaAsrQuery, qaVideoFilter, topK, model, qaBlacklist, crossTemporalEnabled, crossTemporalMode, crossTemporalPlan, crossTemporalCustomJson, llmProvider, llmModel, llmApiKey, llmBaseUrl, currentPlanKey, planKey])
 
   // ── Parse TRAKE Query — nhận diện format BTC: overall + E1/E2/E3/E4 ────────
   const parseTrakeQuery = useCallback((rawText) => {
@@ -819,7 +1137,7 @@ export default function Jobs() {
 
     navigator.clipboard.writeText(text)
     notepadAppend(text)
-    message.success(`✅ Đã copy & thêm Notepad [${notepadUnitMode === 'ms' ? 'ms' : 'Frame ID'}]: ${text}`)
+    message.success(` Đã copy & thêm Notepad [${notepadUnitMode === 'ms' ? 'ms' : 'Frame ID'}]: ${text}`)
   }
 
   // ── Current Tab's Active State ─────────────────────────────────────────────
@@ -833,7 +1151,7 @@ export default function Jobs() {
     <div className={styles.blacklistPanel}>
       <div className={styles.blacklistPanelHeader}>
         <div className={styles.blacklistPanelTitle}>
-          <span>{taskType === 'trake' ? '🚫 Video TRAKE đã ẩn' : '🚫 Frame đã loại'}</span>
+          <span>{taskType === 'trake' ? ' Video TRAKE đã ẩn' : ' Frame đã loại'}</span>
           <span className={styles.blacklistBadge}>{activeBlacklist.size}</span>
           <span style={{ fontSize: '12px', fontWeight: 400, color: '#8c8c8c', marginLeft: 4 }}>
             {taskType === 'trake'
@@ -850,7 +1168,7 @@ export default function Jobs() {
               disabled={trakeLoading}
               title="Tìm kiếm lại với danh sách video loại trừ hiện tại"
             >
-              🔄 Tìm lại không có video này
+               Tìm lại không có video này
             </button>
           )}
           <button
@@ -881,7 +1199,7 @@ export default function Jobs() {
                 title={taskType === 'trake' ? 'Bỏ ẩn video này' : 'Khôi phục frame này'}
                 onClick={() => {
                   removeFromBlacklist(key)
-                  message.success(`✅ Đã khôi phục: ${info.video_id || key}`)
+                  message.success(` Đã khôi phục: ${info.video_id || key}`)
                 }}
               >
                 ↺
@@ -906,8 +1224,8 @@ export default function Jobs() {
     }
 
     const timeVal = notepadUnitMode === 'ms' ? infor.mstime : item.frame_id
-    const copyLabel = `📋 Copy & Notepad (${item.video_id}, ${timeVal})`
-    const submitBtnLabel = '🚀 Nộp Bài'
+    const copyLabel = ` Copy & Notepad (${item.video_id}, ${timeVal})`
+    const submitBtnLabel = ' Nộp Bài'
 
     return (
       <div key={item.point_id || `${item.video_id}_${item.frame_id}_${rank}`} className={styles.card}>
@@ -939,7 +1257,7 @@ export default function Jobs() {
                 addToBlacklist(item)
               }}
             >
-              🚫 Loại
+               Loại
             </button>
           )}
         </div>
@@ -981,17 +1299,25 @@ export default function Jobs() {
           </div>
 
           {/* Metadata OCR / ASR Tags */}
-          <div className={styles.tagRow} style={{ marginTop: '8px' }}>
-            {item.ocr_text && (
-              <Tag color="blue" className={styles.tagOcr} title={item.ocr_text}>
-                OCR: {item.ocr_text.length > 25 ? item.ocr_text.slice(0, 25) + '...' : item.ocr_text}
+          <div className={styles.tagRow} style={{ marginTop: '8px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+            {(item.ocr_evidence || item.asr_evidence) && (
+              <Tag color="gold" style={{ fontWeight: 'bold', fontSize: '11px', border: '1px solid #d48806', background: '#fffbe6', color: '#d48806', margin: 0 }} title="Định danh lịch sử / địa danh cũ khớp trong dữ liệu video">
+                 Tên cũ / Di tích: {item.ocr_evidence?.designation || item.asr_evidence?.designation}
+                {item.ocr_evidence ? ' (OCR tại cảnh)' : item.asr_evidence?.scope === 'nearby' ? ` (Lời thoại cách ${item.asr_evidence.distance_seconds}s)` : ' (Lời thoại tại cảnh)'}
               </Tag>
             )}
-            {item.asr_text && (
-              <Tag color="cyan" className={styles.tagAsr} title={item.asr_text}>
-                ASR: {item.asr_text.length > 25 ? item.asr_text.slice(0, 25) + '...' : item.asr_text}
-              </Tag>
-            )}
+            <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
+              {item.ocr_text && (
+                <Tag color="blue" className={styles.tagOcr} title={item.ocr_text}>
+                  OCR: {item.ocr_text.length > 25 ? item.ocr_text.slice(0, 25) + '...' : item.ocr_text}
+                </Tag>
+              )}
+              {item.asr_text && (
+                <Tag color="cyan" className={styles.tagAsr} title={item.asr_text}>
+                  ASR: {item.asr_text.length > 25 ? item.asr_text.slice(0, 25) + '...' : item.asr_text}
+                </Tag>
+              )}
+            </div>
           </div>
 
           {/* Actions */}
@@ -1017,10 +1343,12 @@ export default function Jobs() {
                   frame_stamp: item.frame_stamp,
                   ocr_text: item.ocr_text,
                   asr_text: item.asr_text,
+                  ocr_evidence: item.ocr_evidence,
+                  asr_evidence: item.asr_evidence,
                   answer: qaAnswers[item.point_id] !== undefined ? qaAnswers[item.point_id] : (qaUserAnswer || item.answer || ''),
                   onCopy: (code) => {
                     navigator.clipboard.writeText(code)
-                    message.success(`✅ Đã copy mã nộp: ${code}`)
+                    message.success(` Đã copy mã nộp: ${code}`)
                   }
                 })}
               >
@@ -1091,10 +1419,10 @@ export default function Jobs() {
               padding: '12px 7px',
             }}
           >
-            🚀 DRES
-            {dresSession?.sessionId && (
-              <span className={styles.notepadToggleBadge} style={{ background: '#fff', color: '#1677ff' }}>✓</span>
-            )}
+             DRES
+              {dresSession?.sessionId && (
+                <span className={styles.notepadToggleBadge}>Đã đăng nhập</span>
+              )}
           </button>
           <button
             id="notepad-toggle-btn"
@@ -1110,7 +1438,7 @@ export default function Jobs() {
               padding: '12px 7px',
             }}
           >
-            📋 CSV
+             CSV
             {notepadLines.length > 0 && (
               <span className={styles.notepadToggleBadge}>{notepadLines.length}</span>
             )}
@@ -1150,7 +1478,7 @@ export default function Jobs() {
                 transition: 'all 0.15s',
               }}
             >
-              🚀 DRES {dresSession?.sessionId ? '🟢' : ''}
+               DRES {dresSession?.sessionId ? '(Đã đăng nhập)' : ''}
             </button>
             <button
               onClick={() => setSidePanelTab('notepad')}
@@ -1171,7 +1499,7 @@ export default function Jobs() {
                 gap: '4px'
               }}
             >
-              📋 CSV Notepad
+               CSV Notepad
               {notepadLines.length > 0 && (
                 <span style={{
                   background: sidePanelTab === 'notepad' ? '#52c41a' : '#fff',
@@ -1201,7 +1529,7 @@ export default function Jobs() {
           <div style={{ padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: '10px', flex: 1, overflowY: 'auto' }}>
             {/* Server URL */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-              <div style={{ fontSize: '11px', color: '#595959', fontWeight: 'bold' }}>🌐 DRES Server URL:</div>
+              <div style={{ fontSize: '11px', color: '#595959', fontWeight: 'bold' }}> DRES Server URL:</div>
               <div style={{ display: 'flex', gap: '4px', alignItems: 'center' }}>
                 <input
                   type="text"
@@ -1227,7 +1555,7 @@ export default function Jobs() {
                   style={{ padding: '4px 8px', borderRadius: '4px', border: '1px solid #d9d9d9', background: '#fafafa', cursor: 'pointer', fontSize: '11px', fontWeight: 'bold', color: '#595959' }}
                   title="Lưu URL"
                 >
-                  💾
+                  Lưu
                 </button>
               </div>
               <div style={{ fontSize: '10px', color: '#bfbfbf' }}>Nhập URL server DRES do BTC cung cấp, Enter để lưu</div>
@@ -1267,7 +1595,7 @@ export default function Jobs() {
                     cursor: dresLogging ? 'wait' : 'pointer',
                   }}
                 >
-                  {dresLogging ? 'Đang đăng nhập...' : '🔐 Đăng nhập DRES'}
+                  {dresLogging ? 'Đang đăng nhập...' : ' Đăng nhập DRES'}
                 </button>
               </div>
             ) : (
@@ -1284,7 +1612,7 @@ export default function Jobs() {
                   fontSize: '11.5px'
                 }}>
                   <div style={{ fontWeight: 'bold', color: '#237804' }}>
-                    ✅ {dresSession.username} ({dresSession.role})
+                     {dresSession.username} ({dresSession.role})
                   </div>
                   <div style={{ color: '#595959', wordBreak: 'break-all' }}>
                     Session: <code style={{ fontSize: '10px', color: '#1677ff' }}>{dresSession.sessionId}</code>
@@ -1323,7 +1651,7 @@ export default function Jobs() {
 
                 {/* Lịch sử nộp gần nhất */}
                 <div style={{ fontSize: '11.5px', fontWeight: 'bold', color: '#595959', marginTop: '4px' }}>
-                  📝 Lịch sử nộp ({dresHistory.length})
+                   Lịch sử nộp ({dresHistory.length})
                 </div>
                 <div style={{ flex: 1, overflowY: 'auto', maxHeight: '280px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
                   {dresHistory.length === 0 ? (
@@ -1344,7 +1672,7 @@ export default function Jobs() {
                       }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                           <span style={{ fontWeight: 'bold', color: h.ok ? '#237804' : '#ff4d4f' }}>
-                            {h.ok ? '✅' : '❌'} {h.type}
+                            {h.ok ? 'Thành công' : 'Thất bại'} · {h.type}
                           </span>
                           <span style={{ color: '#8c8c8c' }}>{h.time}</span>
                         </div>
@@ -1369,7 +1697,7 @@ export default function Jobs() {
                     marginTop: '4px'
                   }}
                 >
-                  🚪 Đăng xuất DRES
+                   Đăng xuất DRES
                 </button>
               </>
             )}
@@ -1383,7 +1711,7 @@ export default function Jobs() {
             <div style={{ padding: '8px 12px', background: '#f0f5ff', borderBottom: '1px solid #adc6ff', display: 'flex', flexDirection: 'column', gap: '6px' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <span style={{ fontSize: '11.5px', fontWeight: 'bold', color: '#0958d9' }}>
-                  🎯 Chế độ nộp:
+                   Chế độ nộp:
                 </span>
                 <div style={{ display: 'flex', background: '#fff', border: '1.5px solid #1677ff', borderRadius: '4px', overflow: 'hidden' }}>
                   <button
@@ -1418,7 +1746,7 @@ export default function Jobs() {
                     style={{ background: 'none', border: 'none', color: '#1677ff', cursor: 'pointer', fontSize: '10.5px', textDecoration: 'underline', padding: 0 }}
                     title="Quy đổi tất cả các dòng hiện có"
                   >
-                    🔄 Đổi tất cả sang {notepadUnitMode === 'frame' ? 'ms' : 'frame'}
+                     Đổi tất cả sang {notepadUnitMode === 'frame' ? 'ms' : 'frame'}
                   </button>
                 )}
               </div>
@@ -1441,7 +1769,7 @@ export default function Jobs() {
 
             {/* Info bar */}
             <div className={styles.notepadInfo}>
-              <span>📋 {notepadLines.length}/100 dòng</span>
+              <span> {notepadLines.length}/100 dòng</span>
               {notepadLines.length > 0 && (
                 <button
                   style={{ background: 'none', border: 'none', color: '#ff4d4f', cursor: 'pointer', fontSize: '11px', fontWeight: 'bold', padding: 0 }}
@@ -1456,7 +1784,7 @@ export default function Jobs() {
             <div className={styles.notepadBody}>
               {notepadLines.length === 0 ? (
                 <div className={styles.notepadEmpty}>
-                  <span style={{ fontSize: '28px' }}>📝</span>
+
                   <div style={{ fontWeight: 'bold', color: '#595959' }}>Notepad trống</div>
                   <div style={{ fontSize: '11.5px', color: '#8c8c8c', lineHeight: '1.4' }}>
                     Bấm <strong>Copy</strong> tại kết quả tìm kiếm hoặc <strong>Thêm Notepad</strong> trong Form nộp để lưu đáp án vào đây!
@@ -1497,7 +1825,7 @@ export default function Jobs() {
                       onClick={() => notepadDeleteRow(idx)}
                       title="Xóa dòng này"
                     >
-                      ✕
+                      Xóa
                     </button>
                   </div>
                 ))
@@ -1519,7 +1847,7 @@ export default function Jobs() {
                 onClick={() => {
                   if (notepadLines.length === 0) return
                   navigator.clipboard.writeText(notepadLines.join('\n'))
-                  message.success(`📋 Đã copy toàn bộ ${notepadLines.length} dòng!`)
+                  message.success(` Đã copy toàn bộ ${notepadLines.length} dòng!`)
                 }}
                 disabled={notepadLines.length === 0}
                 style={{ flex: 1.2, padding: '7px 0', fontSize: '11.5px' }}
@@ -1533,7 +1861,7 @@ export default function Jobs() {
                 disabled={notepadLines.length === 0}
                 style={{ flex: 1.4, padding: '7px 0', fontSize: '11.5px' }}
               >
-                💾 Tải .csv
+                 Tải .csv
               </button>
             </div>
           </div>
@@ -1627,6 +1955,9 @@ export default function Jobs() {
                   </button>
                 </div>
               </div>
+
+              {/* Cross-Temporal Entity Disambiguation Panel */}
+              {renderCrossTemporalPanel()}
 
               {/* Supplementary Filters */}
               <div style={{ marginTop: '8px' }}>
@@ -1788,6 +2119,9 @@ export default function Jobs() {
                   </button>
                 </div>
               </div>
+
+              {/* Cross-Temporal Entity Disambiguation Panel */}
+              {renderCrossTemporalPanel()}
 
               {/* Supplementary QA Filters (OCR / ASR / Answer / Video ID) */}
               <div style={{ marginTop: '8px' }}>
@@ -1956,7 +2290,7 @@ export default function Jobs() {
                   fontSize: '13px'
                 }}>
                   <div style={{ fontWeight: 'bold', color: '#389e0d', marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <span>✓ Đã phân tích thành công: {trakeParsed.events.length} sự kiện</span>
+                    <span> Đã phân tích thành công: {trakeParsed.events.length} sự kiện</span>
                     {trakeParsed.overall && (
                       <Tag color="green" style={{ fontWeight: 'normal', fontSize: '12px' }}>+ Overall Description</Tag>
                     )}
@@ -2034,7 +2368,7 @@ export default function Jobs() {
                     original_submission_code: qaResult.submission_code,
                     onCopy: (code) => {
                       navigator.clipboard.writeText(code)
-                      message.success(`✅ Đã copy mã nộp: ${code}`)
+                      message.success(` Đã copy mã nộp: ${code}`)
                     }
                   })}
                 >
@@ -2112,7 +2446,7 @@ export default function Jobs() {
                 margin: '20px 0'
               }}>
                 <div style={{ fontSize: '16px', fontWeight: 'bold', marginBottom: '8px' }}>
-                  🚫 Tất cả các candidate videos đều đã bị ẩn trong Blacklist!
+                   Tất cả các candidate videos đều đã bị ẩn trong Blacklist!
                 </div>
                 <div style={{ fontSize: '13px', color: '#595959', marginBottom: '14px' }}>
                   Bạn có thể bấm "Khôi phục tất cả" ở bảng phía trên để xem lại các video này, hoặc nhập thêm từ khóa OCR/ASR và tìm kiếm lại.
@@ -2144,7 +2478,7 @@ export default function Jobs() {
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px', marginBottom: '14px' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                       <span style={{ fontSize: '15.5px', fontWeight: 'bold', color: '#0958d9' }}>
-                        🎯 Danh Sách {candidateVideos.length} Candidate Videos Đề Xuất
+                         Danh Sách {candidateVideos.length} Candidate Videos Đề Xuất
                       </span>
                       <Tag color="blue" style={{ fontWeight: 'bold' }}>
                         Top {candidateVideos.length}
@@ -2155,7 +2489,7 @@ export default function Jobs() {
                         </Tag>
                       )}
                       <span style={{ fontSize: '12px', color: '#8c8c8c', marginLeft: '4px' }}>
-                        💡 Rê chuột qua các ô E1..E4 để đổi ảnh to xem chi tiết
+                         Rê chuột qua các ô E1..E4 để đổi ảnh to xem chi tiết
                       </span>
                     </div>
 
@@ -2179,7 +2513,7 @@ export default function Jobs() {
                           style={{ background: 'none', border: 'none', color: '#8c8c8c', cursor: 'pointer', fontSize: '12px' }}
                           onClick={() => setTrakeCandidateFilter('')}
                         >
-                          ✕ Xóa lọc
+                           Xóa lọc
                         </button>
                       )}
                     </div>
@@ -2270,12 +2604,12 @@ export default function Jobs() {
                             <div style={{ position: 'absolute', top: '8px', left: '48px', display: 'flex', gap: '4px' }}>
                               {cand.has_ocr_match && (
                                 <Tag color="cyan" style={{ fontSize: '10px', margin: 0, padding: '0 4px', fontWeight: 'bold', border: 'none', background: 'rgba(19, 194, 194, 0.9)', color: '#fff' }}>
-                                  🏷️ OCR
+                                   OCR
                                 </Tag>
                               )}
                               {cand.has_asr_match && (
                                 <Tag color="green" style={{ fontSize: '10px', margin: 0, padding: '0 4px', fontWeight: 'bold', border: 'none', background: 'rgba(82, 196, 26, 0.9)', color: '#fff' }}>
-                                  🎙️ ASR
+                                   ASR
                                 </Tag>
                               )}
                             </div>
@@ -2414,7 +2748,7 @@ export default function Jobs() {
                                 )}
                               </div>
                               <div style={{ fontSize: '11px', color: '#595959' }}>
-                                ⏱️ <span style={{ color: '#0958d9', fontWeight: 'bold' }}>{cand.span_seconds}s</span> span
+                                ⏱ <span style={{ color: '#0958d9', fontWeight: 'bold' }}>{cand.span_seconds}s</span> span
                               </div>
                             </div>
 
@@ -2456,10 +2790,10 @@ export default function Jobs() {
                                 title="Copy mã nộp BTC"
                                 onClick={() => {
                                   navigator.clipboard.writeText(cand.submission_code)
-                                  message.success(`✅ Đã copy mã nộp: ${cand.submission_code}`)
+                                  message.success(` Đã copy mã nộp: ${cand.submission_code}`)
                                 }}
                               >
-                                📋 Copy
+                                 Copy
                               </button>
                               <button
                                 style={{
@@ -2481,7 +2815,7 @@ export default function Jobs() {
                                   }
                                 }}
                               >
-                                🚫 Ẩn
+                                 Ẩn
                               </button>
                             </div>
                           </div>
@@ -2534,7 +2868,7 @@ export default function Jobs() {
                       }
                     }}
                   >
-                    🚫 Ẩn video {activeCandidate.video_id} này
+                     Ẩn video {activeCandidate.video_id} này
                   </button>
                 </div>
 
@@ -2554,7 +2888,7 @@ export default function Jobs() {
                         const code = activeCandidate.submission_code
                         if (code) {
                           navigator.clipboard.writeText(code)
-                          message.success(`✅ Đã copy mã nộp: ${code}`)
+                          message.success(` Đã copy mã nộp: ${code}`)
                         }
                       }}
                     >
@@ -2681,7 +3015,7 @@ export default function Jobs() {
                                 },
                                 onCopy: (code) => {
                                   navigator.clipboard.writeText(code)
-                                  message.success(`✅ Đã copy mã nộp: ${code}`)
+                                  message.success(` Đã copy mã nộp: ${code}`)
                                 }
                               })}
                             >
@@ -2719,20 +3053,20 @@ export default function Jobs() {
                             const top10 = trakeResult.submission.all_submissions.slice(0, 10)
                             const codes = top10.map(s => s.submission_code).join('\n')
                             navigator.clipboard.writeText(codes)
-                            message.success(`✅ Đã copy Top 10 biến thể TRAKE!`)
+                            message.success(` Đã copy Top 10 biến thể TRAKE!`)
                           }}
                         >
-                          📋 Copy Top 10
+                           Copy Top 10
                         </button>
                         <button
                           style={{ background: '#722ed1', color: '#fff', border: 'none', padding: '4px 12px', borderRadius: '4px', fontSize: '12px', cursor: 'pointer', fontWeight: 'bold' }}
                           onClick={() => {
                             const codes = trakeResult.submission.all_submissions.map(s => s.submission_code).join('\n')
                             navigator.clipboard.writeText(codes)
-                            message.success(`✅ Đã copy tất cả ${trakeResult.submission.all_submissions.length} biến thể!`)
+                            message.success(` Đã copy tất cả ${trakeResult.submission.all_submissions.length} biến thể!`)
                           }}
                         >
-                          📋 Copy tất cả
+                           Copy tất cả
                         </button>
                         <Tag color="blue">{trakeResult.submission.portfolio_strategy}</Tag>
                       </div>
@@ -2760,7 +3094,7 @@ export default function Jobs() {
                                   style={{ background: '#52c41a', color: '#fff', border: 'none', padding: '3px 8px', borderRadius: '4px', fontSize: '11px', cursor: 'pointer', fontWeight: 'bold' }}
                                   onClick={() => {
                                     navigator.clipboard.writeText(sub.submission_code)
-                                    message.success(`✅ Đã copy Rank #${sIdx + 1}: ${sub.submission_code}`)
+                                    message.success(` Đã copy Rank #${sIdx + 1}: ${sub.submission_code}`)
                                   }}
                                 >
                                   Copy
@@ -2796,7 +3130,7 @@ export default function Jobs() {
                 title={`Thêm toàn bộ ${activeResults.length} khung hình hiện tại vào danh sách loại trừ và tìm kiếm frame mới`}
                 onClick={() => addAllToBlacklist(activeResults)}
               >
-                🚫 Ẩn tất cả frame ({activeResults.length})
+                 Ẩn tất cả frame ({activeResults.length})
               </button>
               <button
                 className={styles.viewToggleBtn}
@@ -2869,6 +3203,8 @@ export default function Jobs() {
           frame_stamp={typeof ytUrl === 'object' ? ytUrl.frame_stamp : null}
           ocr_text={typeof ytUrl === 'object' ? ytUrl.ocr_text : ''}
           asr_text={typeof ytUrl === 'object' ? ytUrl.asr_text : ''}
+          ocr_evidence={typeof ytUrl === 'object' ? ytUrl.ocr_evidence : null}
+          asr_evidence={typeof ytUrl === 'object' ? ytUrl.asr_evidence : null}
           answer={typeof ytUrl === 'object' ? ytUrl.answer : ''}
           originalSubmissionCode={
             typeof ytUrl === 'object' && ytUrl.original_submission_code
@@ -2917,6 +3253,9 @@ export default function Jobs() {
           onAppendToNotepad={notepadAppend}
         />
       )}
+
+      {/* Cross-Temporal Custom JSON Import / Export Modal */}
+      {renderJsonModal()}
     </div>
   )
 }

@@ -22,6 +22,8 @@ from app.infrastructure.qdrant.qdrant_vector_store import QdrantVectorStore
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
+from app.handler.resolution_files import router as resolution_files_router
+router.include_router(resolution_files_router)
 
 # Ánh xạ tên field "min_*" phía frontend (KIS advanced filter / tab Traffic Analytics) sang đúng
 # tên field payload thật đã được scripts/ingest_traffic_detections.py ghi vào Qdrant/Mongo. Chỉ

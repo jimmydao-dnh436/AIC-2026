@@ -3,6 +3,7 @@ import { message, Pagination, Select, Spin, Tag } from 'antd'
 import styles from './Jobs.module.css'
 import Infor from './Infor'
 import { validateResolution, reusableResolution } from './resolution'
+import { saveResolutionFile, listResolutionFiles, loadResolutionFile } from './api'
 import YoutubePlayer from './YoutubePlayer'
 import AnsModal from './AnsModal'
 import AnsboxKIS from './AnsboxKIS'
@@ -600,8 +601,16 @@ export default function Jobs() {
   const [planKey, setPlanKey] = useState('')
   const currentPlanKey = JSON.stringify([taskType, (taskType === 'qa' ? qaQuery : kisQuery).trim()])
   const activePlanKey = useRef(currentPlanKey)
+  const pendingSavedPlan = useRef(null)
   activePlanKey.current = currentPlanKey
   useEffect(() => {
+    if (pendingSavedPlan.current?.key === currentPlanKey) {
+      setCrossTemporalPlan(pendingSavedPlan.current.plan)
+      setCrossTemporalCustomJson(true)
+      setPlanKey(currentPlanKey)
+      pendingSavedPlan.current = null
+      return
+    }
     setCrossTemporalPlan(null)
     setCrossTemporalCustomJson(false)
     setPlanKey('')
@@ -611,6 +620,79 @@ export default function Jobs() {
   const [showJsonModal, setShowJsonModal] = useState(false)
   const [jsonInputText, setJsonInputText] = useState('')
   const [showLlmConfig, setShowLlmConfig] = useState(false)
+  const [savedFiles, setSavedFiles] = useState([])
+  const [selectedFile, setSelectedFile] = useState('')
+  const [saveName, setSaveName] = useState('')
+  const [fileStatus, setFileStatus] = useState('')
+  const [fileBusy, setFileBusy] = useState(false)
+  const refreshSavedFiles = useCallback(async () => {
+    try {
+      const response = await listResolutionFiles()
+      setSavedFiles(response.data.files)
+    } catch (error) {
+      setFileStatus(error.response?.data?.detail || 'Không tải được danh sách file. Hãy thử làm mới.')
+    }
+  }, [])
+  useEffect(() => { refreshSavedFiles() }, [refreshSavedFiles])
+
+  // Save each valid plan after resolving, searching, importing or editing it.
+  // A content-derived default filename makes repeated saves idempotent.
+  useEffect(() => {
+    if (!crossTemporalPlan || planKey !== currentPlanKey || !['kis', 'qa'].includes(taskType)) return
+    let cancelled = false
+    const timer = setTimeout(async () => {
+      try {
+        const resolution = validateResolution(crossTemporalPlan)
+        setFileStatus('Đang tự lưu JSON…')
+        const response = await saveResolutionFile({ resolution, query_text: JSON.parse(currentPlanKey)[1], task_type: taskType })
+        if (!cancelled) {
+          setFileStatus(`Đã tự lưu: ${response.data.filename}`)
+          refreshSavedFiles()
+        }
+      } catch (error) {
+        if (!cancelled) setFileStatus(`Chưa lưu được JSON: ${typeof error.response?.data?.detail === 'string' ? error.response.data.detail : error.message}`)
+      }
+    }, 500)
+    return () => { cancelled = true; clearTimeout(timer) }
+  }, [crossTemporalPlan, planKey, currentPlanKey, taskType, refreshSavedFiles])
+
+  const handleSaveNamedFile = async () => {
+    setFileBusy(true)
+    try {
+      const response = await saveResolutionFile({
+        resolution: validateResolution(crossTemporalPlan), filename: saveName,
+        query_text: JSON.parse(currentPlanKey)[1], task_type: taskType,
+      })
+      setFileStatus(`Đã lưu: ${response.data.filename}`)
+      setSelectedFile(response.data.filename)
+      await refreshSavedFiles()
+    } catch (error) {
+      message.error(typeof error.response?.data?.detail === 'string' ? error.response.data.detail : 'Không lưu được file. Kiểm tra tên và nội dung JSON.')
+    } finally { setFileBusy(false) }
+  }
+
+  const handleLoadSavedFile = async () => {
+    const requestKey = currentPlanKey
+    setFileBusy(true)
+    try {
+      const { data } = await loadResolutionFile(selectedFile)
+      if (activePlanKey.current !== requestKey) return
+      const plan = validateResolution(data.resolution)
+      const nextTask = data.task_type === 'qa' ? 'qa' : 'kis'
+      const nextKey = JSON.stringify([nextTask, data.query_text.trim()])
+      if (nextKey !== currentPlanKey) pendingSavedPlan.current = { key: nextKey, plan }
+      setTaskType(nextTask)
+      if (nextTask === 'qa') setQaQuery(data.query_text)
+      else setKisQuery(data.query_text)
+      setPlanKey(nextKey)
+      setCrossTemporalPlan(plan)
+      setCrossTemporalCustomJson(true)
+      setCrossTemporalEnabled(true)
+      message.success('Đã nạp câu tìm kiếm và JSON. Lần tìm tiếp theo sẽ dùng lại kết quả này.')
+    } catch (error) {
+      message.error(typeof error.response?.data?.detail === 'string' ? error.response.data.detail : 'Không thể nạp file JSON.')
+    } finally { setFileBusy(false) }
+  }
 
   const [llmProvider, setLlmProvider] = useState(() => {
     try { return localStorage.getItem('aic_llm_provider') || 'gemini' } catch { return 'gemini' }
@@ -739,7 +821,7 @@ export default function Jobs() {
         <span className={styles.resolutionBadge}>{llmProvider === 'offline' ? 'Quy tắc ngoại tuyến' : `${llmProvider} / ${llmModel || 'Mặc định'}`}</span>
       </div>
       {crossTemporalEnabled && <>
-        <p className={styles.resolutionHint}>Tìm bằng tỉnh mới, mở rộng sang các tỉnh cũ và giữ nội dung cảnh. Sao chép JSON để lưu và dùng lại.</p>
+        <p className={styles.resolutionHint}>Tìm bằng tỉnh mới, mở rộng sang các tỉnh cũ và giữ nội dung cảnh. JSON hợp lệ được tự lưu để dùng lại.</p>
         <div className={styles.resolutionActions}>
           <button type="button" className={styles.btnPrimary} onClick={handleResolveQuery} disabled={crossTemporalLoading || kisLoading || qaLoading}>
             {crossTemporalLoading ? 'Đang phân giải…' : 'Phân giải trước'}
@@ -748,6 +830,20 @@ export default function Jobs() {
           <button type="button" onClick={handleOpenJsonModal}>Nạp JSON</button>
           <button type="button" onClick={() => setShowLlmConfig(!showLlmConfig)} aria-expanded={showLlmConfig}>Cấu hình API</button>
           {crossTemporalPlan && <button type="button" onClick={handleClearCustomJson}>Xóa kết quả phân giải</button>}
+        </div>
+        <div className={styles.fileLibrary}>
+          <h4>JSON đã lưu</h4>
+          <p className={styles.resolutionHint}>Thư mục: experiments/crossmodal/output. Để trống tên để dùng tên tự động.</p>
+          <div className={styles.resolutionActions}>
+            <input aria-label="Tên file JSON" placeholder="Ví dụ: can-tho-vuon-trau" maxLength={105} value={saveName} onChange={e => setSaveName(e.target.value)} />
+            <button type="button" onClick={handleSaveNamedFile} disabled={fileBusy || !crossTemporalPlan || planKey !== currentPlanKey}>Lưu JSON</button>
+          </div>
+          <div className={styles.resolutionActions}>
+            <Select aria-label="Chọn JSON đã lưu" placeholder="Chọn file để dùng lại" value={selectedFile || undefined} onChange={setSelectedFile} showSearch optionFilterProp="label" style={{ flex: 1, minWidth: 200 }} options={savedFiles.map(file => ({ value: file.filename, label: `${file.filename} — ${file.query_text}` }))} />
+            <button type="button" onClick={handleLoadSavedFile} disabled={!selectedFile || fileBusy || crossTemporalLoading || kisLoading || qaLoading}>Nạp file</button>
+            <button type="button" onClick={refreshSavedFiles} disabled={fileBusy}>Làm mới</button>
+          </div>
+          <p className={styles.fileStatus} role="status">{fileStatus || 'Chưa có kết quả mới để lưu.'}</p>
         </div>
         {showLlmConfig && <div className={styles.resolutionConfig}>
           <label>Nhà cung cấp

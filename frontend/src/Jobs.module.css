@@ -24,6 +24,10 @@
 .resolutionPanel input:not([type=checkbox]) { min-width: 0; border: 1px solid #dce3ec; border-radius: 7px; padding: 8px 10px; font: inherit; background: #fff; }
 .resolutionConfig { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 16px; padding: 16px; margin-top: 16px; background: #f8fafc; border-radius: 8px; }
 .resolutionConfig label { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: #526174; }
+.fileLibrary { margin-top: 18px; padding: 16px; border: 1px solid #e2e8f0; border-radius: 10px; background: #f8fafc; }
+.fileLibrary h4 { margin: 0; font-size: 14px; }
+.fileLibrary .resolutionActions + .resolutionActions { margin-top: 10px; }
+.fileStatus { margin: 10px 0 0; color: #526174; font-size: 12px; overflow-wrap: anywhere; }
 .resolutionOutput { margin-top: 18px; padding-top: 16px; border-top: 1px solid #e2e8f0; }
 .resolutionStatus { font-size: 12px; color: #347455; margin-bottom: 16px; }
 .resolutionOutput h4 { font-size: 12px; font-weight: 650; color: #475569; }

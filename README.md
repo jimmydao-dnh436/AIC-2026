@@ -67,10 +67,9 @@ flowchart LR
 | `app/main.py`, `app/engine.py` | Entry point; `create_app()` builds the FastAPI app, enables CORS, and warms up the active model at start-up. |
 | `app/handler/` | HTTP routes (`router.py`) and the saved-resolution routes (`resolution_files.py`). |
 | `app/container.py` | Wires services and infrastructure with `dependency-injector`. |
-| `app/application/` | Search, Q&A, TRAKE, cross-temporal and LLM-parsing services, and DTOs. |
+| `app/application/` | Search, reranking, Q&A, TRAKE and cross-temporal services. |
 | `app/domain/` | Entities, enums, abstract ports for the vector store and embedder, lexical matching. |
 | `app/infrastructure/` | Concrete encoders, Qdrant store, MongoDB repository. |
-| `app/repository/` | A standalone Qdrant repository module; no other file in this repository imports it. |
 | `scripts/` | Data ingestion and index-creation scripts. |
 | `frontend/` | Web UI. |
 | `tests/` | Backend tests. |

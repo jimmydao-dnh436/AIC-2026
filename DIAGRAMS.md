@@ -415,8 +415,8 @@ sequenceDiagram
 
     rect rgb(255, 245, 238)
         Note over TrakeSvc, MongoRepo: GIAI ĐOẠN 2: CĂN CHỈNH THỜI GIAN (TEMPORAL ALIGNMENT)
-        TrakeSvc->>MongoRepo: get_by_video_id("L21_V005")
-        MongoRepo-->>TrakeSvc: Toàn bộ danh sách keyframe của video L21_V005
+        TrakeSvc->>MongoRepo: get_by_indices(candidate keyframe indices)
+        MongoRepo-->>TrakeSvc: Metadata của các keyframe ứng viên
         
         TrakeSvc->>TrakeSvc: Sắp xếp frame theo thời gian tăng dần
         TrakeSvc->>TrakeSvc: Tính ma trận Similarity[Event_i, Frame_j]

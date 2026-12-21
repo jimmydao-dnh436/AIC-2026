@@ -1,4 +1,3 @@
-import re
 import logging
 from typing import Optional, Any
 from app.infrastructure.mongodb.mongo_repository import MongoMetadataRepository
@@ -8,6 +7,9 @@ from app.application.services.cross_temporal_service import resolve_cross_tempor
 from app.application.services.province_expansion_service import resolve_province_query, visual_variants, fuse_visual_variants, comparison_only_mention
 
 logger = logging.getLogger(__name__)
+
+MIN_FRAME_GAP_SECONDS = 6     # selected frames of one video must be at least this far apart
+TEMPORAL_OFFSET_WINDOW = 10   # index offsets scanned when chaining event 1 -> 2 -> 3
 
 
 class HybridSearchService:
@@ -249,7 +251,7 @@ class HybridSearchService:
                 timestamp = doc['frame_id'] / doc['fps']
             # Avoid spending Top 20 on nearly identical frames; never suppress other videos.
             if timestamp is not None and vid:
-                if any(abs(timestamp - prior) < 6 for prior in selected_times.get(vid, [])):
+                if any(abs(timestamp - prior) < MIN_FRAME_GAP_SECONDS for prior in selected_times.get(vid, [])):
                     continue
                 selected_times.setdefault(vid, []).append(timestamp)
             doc.update(evidence.get(idx, {}))
@@ -348,13 +350,13 @@ class HybridSearchService:
         reranking = []
         for i, idx1 in enumerate(topk_ids1):
             max_sim = 0.0
-            for offset in range(10):
+            for offset in range(TEMPORAL_OFFSET_WINDOW):
                 temp_sim1 = topk_sims1[i]
                 if idx1 + offset in set_ids2:
                     temp_sim1 += topk_sims2[map2[idx1 + offset]]
                     temp_sim2 = 0.0
                     if query3 is not None:
-                        for offset2 in range(10):
+                        for offset2 in range(TEMPORAL_OFFSET_WINDOW):
                             if idx1 + offset + offset2 in set_ids3:
                                 temp_sim2 = max(temp_sim2, topk_sims3[map3[idx1 + offset + offset2]])
                     temp_sim1 += temp_sim2

@@ -10,6 +10,7 @@ Luồng:
 """
 import os
 import logging
+from collections import deque
 from typing import Optional, Any
 from itertools import product
 from math import prod
@@ -17,17 +18,15 @@ import numpy as np
 
 from app.infrastructure.qdrant.qdrant_vector_store import QdrantVectorStore
 from app.infrastructure.mongodb.mongo_repository import MongoMetadataRepository
+from app.domain.constants import DEFAULT_FPS
 from app.infrastructure.embedding.encoders import (
     get_encoder,
     translate_vi_to_en,
     translate_events_batch,
-    augment_query,
 )
 
 logger = logging.getLogger(__name__)
 
-
-from collections import deque
 
 # ---------------------------------------------------------------------------
 # dp_align — DANTE Temporal Event Alignment (Paper §3.5, Eq. 9)
@@ -117,7 +116,7 @@ def dp_align(
             span = timestamps[path[-1]] - timestamps[path[0]]
             if span <= max_total_span:
                 return score, path
-            elif best_total_score <= -1e8:
+            if best_total_score <= -1e8:
                 best_total_score = score
                 best_path = path
         else:
@@ -198,6 +197,11 @@ class TRAKEAlignmentService:
     _OVERALL_BOOST         = 1.2  # trọng số chuẩn hóa overall_description trong Stage 1 RRF
     _MAX_ADJACENT_GAP_SEC  = 240.0 # Ràng buộc tối đa 4 phút giữa 2 sự kiện kề nhau
     _MAX_TOTAL_SPAN_SEC    = 360.0 # Ràng buộc tối đa 6 phút cho toàn bộ chuỗi sự kiện
+    # Stage 2 OCR/ASR bonus shaping (see _stage2_viterbi).
+    _OCR_ASR_MULT          = 0.15  # multiplier gain per unit of OCR/ASR match quality
+    _OCR_ASR_ADD           = 0.10  # additive gain per unit of OCR/ASR match quality
+    _DP_BOOST_THRESHOLD    = 0.3   # below this dp_score, text bonuses are not allowed to dominate
+    _LOW_DP_DISCOUNT       = 0.5   # share of the additive bonus kept when dp_score is low
 
     def __init__(self, qdrant_store: QdrantVectorStore, mongo_repo: MongoMetadataRepository):
         self.qdrant_store = qdrant_store
@@ -444,21 +448,21 @@ class TRAKEAlignmentService:
                 # Hệ số nhân thưởng tỷ lệ theo dp_score và độ chuẩn xác của OCR/ASR
                 mult = 1.0
                 if has_ocr:
-                    mult += 0.15 * ocr_b_val  # Thưởng tới 15% theo chất lượng OCR
+                    mult += self._OCR_ASR_MULT * ocr_b_val  # Thưởng tới 15% theo chất lượng OCR
                 if has_asr:
-                    mult += 0.15 * asr_b_val  # Thưởng tới 15% theo chất lượng ASR
+                    mult += self._OCR_ASR_MULT * asr_b_val  # Thưởng tới 15% theo chất lượng ASR
 
-                ocr_add = 0.10 * ocr_b_val if has_ocr else 0.0
-                asr_add = 0.10 * asr_b_val if has_asr else 0.0
+                ocr_add = self._OCR_ASR_ADD * ocr_b_val if has_ocr else 0.0
+                asr_add = self._OCR_ASR_ADD * asr_b_val if has_asr else 0.0
 
-                if dp_score > 0.3:
+                if dp_score > self._DP_BOOST_THRESHOLD:
                     final_score = (dp_score * mult) + ocr_add + asr_add
                 else:
                     # Video có dp_score thị giác quá thấp: không được boost vượt mặt các video đúng chuỗi
-                    final_score = dp_score + (ocr_add + asr_add) * 0.5
+                    final_score = dp_score + (ocr_add + asr_add) * self._LOW_DP_DISCOUNT
 
-                calculated_ocr_bonus = (ocr_add + (dp_score * 0.15 * ocr_b_val if has_ocr else 0.0)) if dp_score > 0.3 else (ocr_add * 0.5)
-                calculated_asr_bonus = (asr_add + (dp_score * 0.15 * asr_b_val if has_asr else 0.0)) if dp_score > 0.3 else (asr_add * 0.5)
+                calculated_ocr_bonus = (ocr_add + (dp_score * self._OCR_ASR_MULT * ocr_b_val if has_ocr else 0.0)) if dp_score > self._DP_BOOST_THRESHOLD else (ocr_add * self._LOW_DP_DISCOUNT)
+                calculated_asr_bonus = (asr_add + (dp_score * self._OCR_ASR_MULT * asr_b_val if has_asr else 0.0)) if dp_score > self._DP_BOOST_THRESHOLD else (asr_add * self._LOW_DP_DISCOUNT)
 
                 ranked_videos.append({
                     "video_id":     vid,
@@ -703,7 +707,7 @@ class TRAKEAlignmentService:
                     "path":              cp.get("path", ""),
                     "video_url":         cp.get("video_url", ""),
                     "ocr_text":          cp.get("ocr_text", ""),
-                    "fps":               cp.get("fps", 25.0),
+                    "fps":               cp.get("fps", float(DEFAULT_FPS)),
                 })
 
             c_sub_code = f"{vid}, {', '.join(str(ev['frame_id']) for ev in c_events)}"
@@ -758,7 +762,7 @@ class TRAKEAlignmentService:
                 "path":              p.get("path", ""),
                 "video_url":         p.get("video_url", ""),
                 "ocr_text":          p.get("ocr_text", ""),
-                "fps":               p.get("fps", 25.0),
+                "fps":               p.get("fps", float(DEFAULT_FPS)),
             })
 
         # Cập nhật lại aligned_events của Top 1 trong candidate list với kết quả Refine
@@ -851,7 +855,7 @@ class TRAKEAlignmentService:
                     "path": pld.get("path", ""),
                     "video_url": pld.get("video_url", ""),
                     "ocr_text": pld.get("ocr_text", ""),
-                    "fps": pld.get("fps", 25.0),
+                    "fps": pld.get("fps", float(DEFAULT_FPS)),
                     "is_event_anchor": (fid in [f_first, f_last]),
                 })
             return span_frames
@@ -862,42 +866,3 @@ class TRAKEAlignmentService:
     def temporal_neighbors(self, video_id: str, keyframe_order: int, window: int = 10) -> list[dict]:
         """Xem lân cận ±N keyframe quanh 1 frame theo keyframe_order."""
         return self.qdrant_store.temporal_neighbors(video_id=video_id, keyframe_order=keyframe_order, window=window)
-
-    def temporal_rerank(self, q1: str, q2: str, k: int = 200, wd_frames: int = 300) -> list[int]:
-        """Rerank chuỗi 2 mệnh đề A rồi sau đó B theo thứ tự thời gian frame_id trong cùng video."""
-        if self.active_model == "jina":
-            q1_vec = self.encoder.encode_text([q1])[0].tolist()
-            q2_vec = self.encoder.encode_text([q2])[0].tolist()
-        else:
-            q1_vec = self.encoder.encode_text([translate_vi_to_en(q1)])[0].tolist()
-            q2_vec = self.encoder.encode_text([translate_vi_to_en(q2)])[0].tolist()
-        target_vec = "clip" if len(q1_vec) == 1280 else "jina"
-
-        r1 = self.qdrant_store.vector_search(query_vector=q1_vec, k=k, model_name=target_vec)
-        r2 = self.qdrant_store.vector_search(query_vector=q2_vec, k=k, model_name=target_vec)
-
-        r1_docs = self.mongo_repo.get_by_indices([idx for idx, _ in r1])
-        r2_docs = self.mongo_repo.get_by_indices([idx for idx, _ in r2])
-        r1_map = {d["idx"]: d for d in r1_docs}
-        r2_map = {d["idx"]: d for d in r2_docs}
-
-        by_vid2 = {}
-        for idx, sc in r2:
-            d = r2_map.get(idx)
-            if d:
-                by_vid2.setdefault(d.get("video_id"), []).append((d.get("frame_id", 0), sc))
-
-        out = []
-        for i, (idx, sc1) in enumerate(r1):
-            s = 1.0 / (60.0 + i)
-            d1 = r1_map.get(idx)
-            if d1:
-                vid, f1 = d1.get("video_id"), d1.get("frame_id", 0)
-                for f2, sc2 in by_vid2.get(vid, []):
-                    if 0 < f2 - f1 <= wd_frames:
-                        s += sc2
-                        break
-            out.append((idx, s))
-
-        out.sort(key=lambda x: x[1], reverse=True)
-        return [idx for idx, _ in out]

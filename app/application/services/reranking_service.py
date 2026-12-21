@@ -24,9 +24,9 @@ class RerankingService:
 
         if task_type == TaskType.KIS:
             return self._rerank_kis(docs)
-        elif task_type == TaskType.QA:
+        if task_type == TaskType.QA:
             return self._rerank_qa(docs)
-        elif task_type == TaskType.TRAKE:
+        if task_type == TaskType.TRAKE:
             return self._rerank_trake(docs)
         return docs
 

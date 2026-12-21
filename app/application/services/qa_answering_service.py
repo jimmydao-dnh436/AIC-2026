@@ -1,4 +1,3 @@
-import os
 import logging
 from typing import Optional, Any
 
@@ -7,14 +6,24 @@ from app.infrastructure.qdrant.qdrant_vector_store import QdrantVectorStore
 from app.application.services.ocr_search_service import OCRSearchService
 from app.application.services.asr_search_service import ASRSearchService
 from app.application.services.hybrid_search_service import HybridSearchService
+from app.domain.constants import DEFAULT_FPS
 
 logger = logging.getLogger(__name__)
+
+# Tuning values for attaching ASR context to evidence frames (behaviour-neutral names).
+ASR_CONTEXT_SECONDS = 15.0     # window around a frame in which ASR segments count as context
+FRAME_SEGMENT_TOLERANCE = 12   # frames of slack when testing frame-in-segment via frame ranges
+SEGMENT_EDGE_SECONDS = 0.5     # seconds of slack when testing frame-in-segment via timestamps
+MAX_ASR_SEGMENTS = 500         # cap on ASR segments fetched per query
+MAX_ASR_SNIPPETS = 6           # max ASR snippets joined into one frame's asr_text
+MIN_ASR_TEXT_LEN = 10          # shorter asr_text is treated as missing and refilled
+SEGMENT_KEY_TEXT_LEN = 60      # asr_text prefix used as the grouping key fallback
 
 
 class QAAnsweringService:
     """
     Động cơ Truy xuất Khung hình Bằng chứng QA Thuần Embedding & Đa phương thức (Evidence Frame Retrieval Engine).
-    Hoàn toàn không phụ thuộc LLM - Phản hồi siêu tốc < 0.05s - Trả về đầy đủ Top-K theo người dùng chọn.
+    Hoàn toàn không phụ thuộc LLM - Trả về đầy đủ Top-K theo người dùng chọn.
     """
 
     def __init__(
@@ -65,7 +74,7 @@ class QAAnsweringService:
         if visual_sentences:
             desc_text = " ".join(visual_sentences).strip()
             desc_text = re.sub(r'^(hãy\s+cho\s+biết|cho\s+biết|hãy\s+tìm|tìm\s+xem|tìm\s+kiếm|trong\s+video|trong\s+clip)\s+', '', desc_text, flags=re.IGNORECASE)
-            
+
             cleaned_questions = []
             for qs in question_sentences:
                 cleaned_q = re.sub(r'[\?!.,:;"\']+$', '', qs).strip()
@@ -75,10 +84,7 @@ class QAAnsweringService:
                 if len(cleaned_q) >= 3 and cleaned_q.lower() not in desc_text.lower():
                     cleaned_questions.append(cleaned_q)
 
-            if cleaned_questions:
-                res = f"{desc_text} {' '.join(cleaned_questions)}"
-            else:
-                res = desc_text
+            res = f"{desc_text} {' '.join(cleaned_questions)}" if cleaned_questions else desc_text
             return res.strip()
 
         # Trường hợp 2: Toàn bộ câu là 1 câu hỏi duy nhất (lọc các từ nghi vấn trong câu)
@@ -196,7 +202,7 @@ class QAAnsweringService:
                             stamp = 0.0
                     elif stamp is None and "frame_id" in d:
                         try:
-                            stamp = float(d["frame_id"]) / 25.0
+                            stamp = float(d["frame_id"]) / float(DEFAULT_FPS)
                         except (ValueError, TypeError):
                             stamp = 0.0
                     elif stamp is None:
@@ -215,8 +221,8 @@ class QAAnsweringService:
                     or_filters = [
                         {
                             "video_id": vid,
-                            "t_start": {"$lte": max_s + 15.0},
-                            "t_end": {"$gte": max(0.0, min_s - 15.0)},
+                            "t_start": {"$lte": max_s + ASR_CONTEXT_SECONDS},
+                            "t_end": {"$gte": max(0.0, min_s - ASR_CONTEXT_SECONDS)},
                         }
                         for vid, (min_s, max_s) in video_ranges.items()
                     ]
@@ -226,7 +232,7 @@ class QAAnsweringService:
                         {"_id": 1, "video_id": 1, "t_start": 1, "t_end": 1, "frame_start": 1, "frame_end": 1, "text": 1}
                     )
                     if hasattr(asr_cursor, "limit"):
-                        asr_cursor = asr_cursor.limit(500)
+                        asr_cursor = asr_cursor.limit(MAX_ASR_SEGMENTS)
 
                     asr_by_video: dict[str, list[dict[str, Any]]] = {}
                     for seg in asr_cursor:
@@ -256,29 +262,29 @@ class QAAnsweringService:
                             # Kiểm tra frame có rơi đúng vào phân đoạn ASR này không
                             in_seg = False
                             if fs is not None and fe is not None and f_id is not None:
-                                in_seg = (int(fs) - 12 <= f_id <= int(fe) + 12)
-                            elif t_s - 0.5 <= stamp <= t_e + 0.5:
+                                in_seg = (int(fs) - FRAME_SEGMENT_TOLERANCE <= f_id <= int(fe) + FRAME_SEGMENT_TOLERANCE)
+                            elif t_s - SEGMENT_EDGE_SECONDS <= stamp <= t_e + SEGMENT_EDGE_SECONDS:
                                 in_seg = True
 
                             if in_seg and matched_primary_seg is None:
                                 matched_primary_seg = seg
 
-                            if t_s <= stamp + 15.0 and t_e >= max(0.0, stamp - 15.0):
+                            if t_s <= stamp + ASR_CONTEXT_SECONDS and t_e >= max(0.0, stamp - ASR_CONTEXT_SECONDS):
                                 t = seg.get("text", "").strip()
                                 if t and t not in matching_texts:
                                     matching_texts.append(t)
 
                         # Gán đoạn hội thoại xung quanh để hiển thị
-                        if matching_texts and (not d.get("asr_text") or len(str(d.get("asr_text")).strip()) < 10):
-                            d["asr_text"] = " ".join(matching_texts[:6])
+                        if matching_texts and (not d.get("asr_text") or len(str(d.get("asr_text")).strip()) < MIN_ASR_TEXT_LEN):
+                            d["asr_text"] = " ".join(matching_texts[:MAX_ASR_SNIPPETS])
 
                         # Gán định danh phân đoạn ASR để gom nhóm
                         if matched_primary_seg:
                             seg_id = str(matched_primary_seg.get("_id") or f"{round(float(matched_primary_seg.get('t_start', 0)), 1)}_{round(float(matched_primary_seg.get('t_end', 0)), 1)}")
                             d["_asr_segment_key"] = (v_id, seg_id)
-                        elif d.get("asr_text") and len(str(d.get("asr_text")).strip()) >= 10:
+                        elif d.get("asr_text") and len(str(d.get("asr_text")).strip()) >= MIN_ASR_TEXT_LEN:
                             # Fallback nếu frame đã có asr_text từ MongoDB search_asr
-                            d["_asr_segment_key"] = (v_id, str(d.get("asr_text")).strip()[:60])
+                            d["_asr_segment_key"] = (v_id, str(d.get("asr_text")).strip()[:SEGMENT_KEY_TEXT_LEN])
             except Exception as e:
                 logger.debug("Enrich ASR context error: %s", e)
 

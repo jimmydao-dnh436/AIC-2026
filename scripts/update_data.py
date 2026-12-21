@@ -1,5 +1,5 @@
+import contextlib
 import os
-import sys
 import json
 import uuid
 import argparse
@@ -102,14 +102,12 @@ def update_ocr_data(args, qdrant_client, mongo_db, batch_filter=None, video_filt
                     ocr_text = item.get("ocr_text", "")
                     if idx is not None:
                         pt_id = generate_uuid(idx)
-                        try:
+                        with contextlib.suppress(Exception):
                             qdrant_client.set_payload(
                                 collection_name=QDRANT_COLLECTION,
                                 payload={"ocr_text": ocr_text},
                                 points=[pt_id]
                             )
-                        except Exception:
-                            pass
 
         total_updated += len(ocr_list)
         print("✅", flush=True)

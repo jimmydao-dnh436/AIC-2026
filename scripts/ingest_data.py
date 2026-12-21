@@ -1,3 +1,4 @@
+import contextlib
 import os
 import json
 import argparse
@@ -50,10 +51,8 @@ def setup_db(args, qdrant_client, mongo_db):
             mongo_db.ocr.drop()
             mongo_db.asr.drop()
         if not args.skip_qdrant and qdrant_client is not None:
-            try:
+            with contextlib.suppress(Exception):
                 qdrant_client.delete_collection(QDRANT_COLLECTION)
-            except Exception:
-                pass
 
     if not args.skip_mongo and mongo_db is not None:
         # Ghi vào collection 'ocr' (KHÔNG phải 'frames') để khớp với quy ước mà

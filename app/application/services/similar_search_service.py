@@ -1,3 +1,4 @@
+import contextlib
 import logging
 from typing import Optional, Any
 from app.infrastructure.qdrant.qdrant_vector_store import QdrantVectorStore
@@ -25,10 +26,8 @@ class SimilarSearchService:
             return []
 
         ref_idx = None
-        try:
+        with contextlib.suppress(ValueError):
             ref_idx = int(point_id)
-        except ValueError:
-            pass
 
         ref_vector = None
         if ref_idx is not None:

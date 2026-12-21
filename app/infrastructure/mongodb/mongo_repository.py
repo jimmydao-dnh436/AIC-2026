@@ -329,83 +329,6 @@ class MongoMetadataRepository:
         return sorted(matches.values(), key=lambda d: (-d["lexical_score"], str(d.get("video_id", "")), d.get("frame_id", 0)))[:limit]
 
     # ---------------------------------------------------------------------------
-    # 3. VIDEO-SCOPED HELPERS (Dùng cho bài toán TRAKE & Filter video_id)
-    # ---------------------------------------------------------------------------
-    def ocr_frame_ids_in_video(self, query: str, video_id: str, limit: int = 50) -> list[tuple[int, str]]:
-        """Lấy danh sách (frame_id, path) khớp chữ OCR trong một video cụ thể."""
-        if not query or not video_id:
-            return []
-        docs = self.search_ocr(query=query, limit=limit, video_id=video_id)
-        results = []
-        for d in docs:
-            f_id = d.get("frame_id")
-            path = d.get("path", "")
-            if f_id is not None:
-                results.append((int(f_id), str(path)))
-        return results
-
-    def asr_ranges_in_video(self, query: str, video_id: str, limit: int = 50) -> list[tuple[int, int]]:
-        """Lấy danh sách các dải frame (frame_start, frame_end) khớp lời thoại trong một video cụ thể."""
-        if not query or not video_id:
-            return []
-        asr_col = self.asr_collection if self.asr_collection is not None else (self.db["asr"] if self.db is not None else None)
-        if asr_col is None:
-            return []
-
-        clean_query = str(query).strip()
-        ranges: list[tuple[int, int]] = []
-
-        try:
-            # 1. Thử Atlas Search
-            try:
-                pipeline = [
-                    {"$search": {"index": "asr_search", "text": {"query": clean_query, "path": "text", "fuzzy": {"maxEdits": 1}}}},
-                    {"$match": {"video_id": str(video_id)}},
-                    {"$limit": limit},
-                    {"$project": {"_id": 0, "frame_start": 1, "frame_end": 1, "t_start": 1, "t_end": 1}}
-                ]
-                docs = list(asr_col.aggregate(pipeline))
-                for d in docs:
-                    f_start = d.get("frame_start") or int(d.get("t_start", 0) * 25)
-                    f_end = d.get("frame_end") or int(d.get("t_end", 0) * 25)
-                    ranges.append((int(f_start), int(f_end)))
-                if ranges:
-                    return ranges
-            except Exception:
-                pass
-
-            # 2. Regex fallback
-            cursor = asr_col.find(
-                {"video_id": str(video_id), "text": {"$regex": re.escape(clean_query), "$options": "i"}},
-                {"_id": 0, "frame_start": 1, "frame_end": 1, "t_start": 1, "t_end": 1}
-            ).limit(limit)
-            for d in cursor:
-                f_start = d.get("frame_start") or int(d.get("t_start", 0) * 25)
-                f_end = d.get("frame_end") or int(d.get("t_end", 0) * 25)
-                ranges.append((int(f_start), int(f_end)))
-            return ranges
-        except Exception as e:
-            logger.error("asr_ranges_in_video failed: %s", e)
-            return []
-
-    def keyframes_in_range(self, video_id: str, frame_start: int, frame_end: int, limit: int = 50) -> list[tuple[int, str]]:
-        """Lấy danh sách (frame_id, path) các keyframe nằm trong một khoảng frame [frame_start, frame_end]."""
-        if not video_id or self.collection is None:
-            return []
-        try:
-            cursor = self.collection.find(
-                {
-                    "$or": [{"video_id": str(video_id)}, {"L": str(video_id)}],
-                    "frame_id": {"$gte": frame_start, "$lte": frame_end}
-                },
-                {"_id": 0, "frame_id": 1, "path": 1}
-            ).sort("frame_id", ASCENDING).limit(limit)
-            return [(int(d["frame_id"]), str(d.get("path", ""))) for d in cursor if "frame_id" in d]
-        except Exception as e:
-            logger.error("keyframes_in_range failed: %s", e)
-            return []
-
-    # ---------------------------------------------------------------------------
     # 3b. TRAFFIC DETECTION/SEGMENTATION (N-collection, Batch 2) - đọc read-only,
     #     dữ liệu được ghi bởi scripts/ingest_traffic_detections.py.
     # ---------------------------------------------------------------------------
@@ -476,12 +399,6 @@ class MongoMetadataRepository:
             self._memory_store[idx] = doc
             return True
 
-    def get_by_idx(self, idx: int) -> Optional[dict[str, Any]]:
-        """Lấy thông tin chi tiết metadata của một keyframe theo chỉ số idx."""
-        if self.collection is not None:
-            return self.collection.find_one({"idx": idx}, {"_id": 0})
-        return self._memory_store.get(idx)
-
     def get_by_indices(self, idx_list: list[int]) -> list[dict[str, Any]]:
         """Lấy danh sách các documents metadata theo danh sách idx và bảo toàn thứ tự ban đầu."""
         if not idx_list:
@@ -497,25 +414,6 @@ class MongoMetadataRepository:
                 return []
         else:
             return [self._memory_store[idx] for idx in idx_list if idx in self._memory_store]
-
-    def get_by_video_id(self, video_id: str) -> list[dict[str, Any]]:
-        """Lấy toàn bộ danh sách keyframe của một video_id theo thứ tự thời gian tăng dần."""
-        if not video_id:
-            return []
-        if self.collection is not None:
-            try:
-                cursor = self.collection.find(
-                    {"$or": [{"video_id": video_id}, {"L": video_id}]},
-                    {"_id": 0}
-                ).sort("frame_id", ASCENDING)
-                return list(cursor)
-            except Exception as e:
-                logger.error("get_by_video_id failed: %s", e)
-                return []
-        else:
-            frames = [doc for doc in self._memory_store.values() if str(doc.get("video_id") or doc.get("L")) == str(video_id)]
-            frames.sort(key=lambda d: d.get("frame_id", 0))
-            return frames
 
     def list_video_ids(self) -> list[str]:
         """Lấy danh sách toàn bộ các video_id riêng biệt có trong cơ sở dữ liệu."""
@@ -573,7 +471,7 @@ class MongoMetadataRepository:
                 if detection:
                     det_conds = [{"detection": {"$regex": re.escape(d), "$options": "i"}} for d in detection]
                     conds.append({"$and": det_conds} if operator == "AND" else {"$or": det_conds})
-                
+
                 query_obj = {"$and": conds} if len(conds) > 1 else (conds[0] if conds else {})
                 cursor = self.collection.find(query_obj, {"_id": 0, "idx": 1}).limit(k)
                 matched_indices.extend([d["idx"] for d in cursor if "idx" in d])

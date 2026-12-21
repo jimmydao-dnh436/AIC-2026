@@ -2,8 +2,6 @@
 # (script mới, dọn dẹp named-vector beit3/clip không dùng nữa trong Qdrant để giảm dung lượng)
 # bằng FakeQdrantClient, KHÔNG cần Qdrant thật. Test cả 2 phần: resolve_target_vectors() (lọc/an
 # toàn tên vector) và run_prune() (logic scroll + batch delete_vectors thật).
-import sys
-import types
 
 # scripts/prune_unused_vectors.py load .env qua python-dotenv và tạo QdrantClient thật ở module
 # scope CHỈ trong main() (không phải ở import-time) - import module là an toàn, không kết nối gì.

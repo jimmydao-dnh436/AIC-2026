@@ -1,0 +1,15 @@
+# Lint configuration. Lint only; it has no effect on runtime behaviour.
+line-length = 100
+
+[lint]
+select = ["E", "F", "W", "B", "C90", "SIM", "PLR", "RET", "ARG"]
+
+[lint.per-file-ignores]
+# FastAPI/dependency_injector idiom: Depends()/Provide[] in argument defaults.
+"app/handler/router.py" = ["B008"]
+# load_dotenv() must run before the imports that read the environment.
+"app/container.py" = ["E402"]
+"app/main.py" = ["E402"]
+"app/infrastructure/embedding/encoders.py" = ["E402"]
+# Magic numbers and unused fixture arguments are normal in tests.
+"tests/**" = ["PLR2004", "ARG"]

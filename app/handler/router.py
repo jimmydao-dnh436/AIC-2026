@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import logging
 import re
 from typing import Any, Optional
@@ -6,6 +7,8 @@ from fastapi import APIRouter, Depends, Request, HTTPException
 from dependency_injector.wiring import Provide, inject
 
 from app.container import Container
+from app.handler.resolution_files import router as resolution_files_router
+from app.domain.constants import DEFAULT_FPS
 from app.domain.enums.task_type import TaskType
 from app.application.services.vector_search_service import VectorSearchService
 from app.application.services.ocr_search_service import OCRSearchService
@@ -22,8 +25,20 @@ from app.infrastructure.qdrant.qdrant_vector_store import QdrantVectorStore
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
-from app.handler.resolution_files import router as resolution_files_router
 router.include_router(resolution_files_router)
+
+
+def _parse_exclude_indices(raw: Any) -> set[int]:
+    """Parse the client's blacklist of point IDs into a set of ints.
+
+    Entries that are not integer-like are dropped silently so one bad value
+    cannot fail the whole search request.
+    """
+    indices: set[int] = set()
+    for pid in raw or []:
+        with contextlib.suppress(TypeError, ValueError):
+            indices.add(int(pid))
+    return indices
 
 # Ánh xạ tên field "min_*" phía frontend (KIS advanced filter / tab Traffic Analytics) sang đúng
 # tên field payload thật đã được scripts/ingest_traffic_detections.py ghi vào Qdrant/Mongo. Chỉ
@@ -82,7 +97,7 @@ def _parse_trake_raw_query(raw: str) -> tuple[str, list[str]]:
     if not raw or not raw.strip():
         return '', []
 
-    lines = [l.strip() for l in raw.split('\n') if l.strip()]
+    lines = [line.strip() for line in raw.split('\n') if line.strip()]
     event_lines: list[str] = []
     overall_lines: list[str] = []
     seen_event = False
@@ -134,13 +149,9 @@ def list_videos(
 ) -> dict:
     """Lấy danh sách tất cả các video_id có trong cơ sở dữ liệu.
 
-    (2026-09-26) Trước đây chỉ lấy distinct('video_id') từ collection OCR trong MongoDB
-    (mongo_repo.list_video_ids()) - nên video nào chưa được ingest OCR (vd một số video
-    M-collection batch 2) bị vắng mặt khỏi dropdown "Lọc theo Video ID" trên UI dù vẫn tồn
-    tại đầy đủ trong Qdrant. Giờ ưu tiên Qdrant (qdrant_store.list_video_ids(), nguồn đầy đủ
-    mọi collection L25/M/S/N không phụ thuộc tiến độ OCR/ASR); chỉ fallback về Mongo nếu
-    Qdrant lỗi/rỗng để endpoint không bao giờ trả về danh sách trống nếu 1 trong 2 nguồn còn
-    hoạt động.
+    Why Qdrant first: it lists every video regardless of OCR/ASR ingest progress, while the
+    Mongo OCR collection misses videos not yet ingested. Mongo is only a fallback so the
+    endpoint stays usable if either source is down.
     """
     video_ids = vector_service.qdrant_store.list_video_ids()
     if not video_ids:
@@ -242,13 +253,9 @@ async def search_main(
     language = data.get("language", "Vie")
 
     # Danh sách point_id (idx) các frame đã bị user blacklist — backend sẽ bỏ qua và đi tìm frame mới
-    raw_exclude = data.get("exclude_point_ids") or []
-    exclude_indices: set[int] = set()
-    for pid in raw_exclude:
-        try:
-            exclude_indices.add(int(pid))
-        except (TypeError, ValueError):
-            pass
+    exclude_indices = _parse_exclude_indices(data.get("exclude_point_ids"))
+    # Over-fetch by the blacklist size so filtering still leaves about k results.
+    fetch_k = k + len(exclude_indices)
     if exclude_indices:
         logger.info("Frame blacklist: bỏ qua %d frames đã bị loại: %s",
                     len(exclude_indices), sorted(exclude_indices)[:10])
@@ -258,20 +265,20 @@ async def search_main(
     if mode == "ocr":
         docs = ocr_service.search(
             ocr_query=ocr_query or query_text, objects=objects, detection=detection,
-            operator=operator, video_id=video_id, k=k + len(exclude_indices) if exclude_indices else k
+            operator=operator, video_id=video_id, k=fetch_k
         )
         if exclude_indices:
             docs = [d for d in docs if d.get("idx") not in exclude_indices]
     elif mode == "asr":
         docs = asr_service.search(
             asr_query=asr_query or query_text or "", video_id=video_id,
-            k=k + len(exclude_indices) if exclude_indices else k, model_name=model_name
+            k=fetch_k, model_name=model_name
         )
         if exclude_indices:
             docs = [d for d in docs if d.get("idx") not in exclude_indices]
     elif mode == "similar":
         docs = similar_service.search(
-            point_id=str(similar_id or ""), k=k + len(exclude_indices) if exclude_indices else k, video_id=video_id
+            point_id=str(similar_id or ""), k=fetch_k, video_id=video_id
         )
         if exclude_indices:
             docs = [d for d in docs if d.get("idx") not in exclude_indices]
@@ -416,13 +423,7 @@ async def qa_answer(
     top_k = int(data.get("top_k") or data.get("k") or 20)
 
     # Danh sách frame đã bị blacklist — bỏ qua khi tìm kiếm evidence
-    raw_exclude_qa = data.get("exclude_point_ids") or []
-    exclude_indices_qa: set[int] = set()
-    for pid in raw_exclude_qa:
-        try:
-            exclude_indices_qa.add(int(pid))
-        except (TypeError, ValueError):
-            pass
+    exclude_indices_qa = _parse_exclude_indices(data.get("exclude_point_ids"))
 
     result = qa_service.answer_question(
         question=question,
@@ -569,10 +570,8 @@ def _normalize_doc(d: dict[str, Any], idx_rank: int = 1) -> dict[str, Any]:
 
     score = float(d.get("score", 1.0 / (idx_rank + 1)))
 
-    # Thuộc tính Traffic Detection/Segmentation (chỉ có ở 298 video N-collection đã được
-    # scripts/ingest_traffic_detections.py set_payload) - chỉ đính kèm bản tóm tắt nhẹ để hiển
-    # thị badge nhanh trên KIS ("🚗 3"). (2026-09-26: tab "Traffic Analytics" độc lập và endpoint
-    # /api/traffic/detail đã bị bỏ - xem ghi chú cuối file - badge này giờ chỉ mang tính hiển thị.)
+    # Traffic detection/segmentation summary (only the 298 N-collection videos that
+    # scripts/ingest_traffic_detections.py wrote). Kept light: it only feeds the KIS badge.
     traffic = None
     if d.get("has_traffic_data") or any(k in d for k in ("vehicle_count", "seg_road", "traffic_density_proxy")):
         traffic = {
@@ -605,7 +604,7 @@ def _normalize_doc(d: dict[str, Any], idx_rank: int = 1) -> dict[str, Any]:
             "text_description": d.get("text_description") or "",
             "video_url": d.get("video_url") or "",
             "frame_stamp": frame_stamp,
-            "fps": d.get("fps", 25),
+            "fps": d.get("fps", DEFAULT_FPS),
             "path": d.get("path") or "",
             "traffic": traffic,
         }
@@ -613,10 +612,7 @@ def _normalize_doc(d: dict[str, Any], idx_rank: int = 1) -> dict[str, Any]:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# (2026-09-26) Đã BỎ HẲN 4 endpoint tab "Traffic Analytics" độc lập (search/videos/stats/detail)
-# theo yêu cầu người dùng - payload Qdrant hiện tại (chỉ đếm số lượng + 2 tỉ lệ segmentation +
-# mật độ) không đủ thông tin (vị trí trái/phải, màu sắc...) để làm 1 tab duyệt/khám phá độc lập
-# có ý nghĩa, và MongoDB 'traffic_detections' (nơi lưu chi tiết bbox/time-series) hiện chưa được
-# nạp đầy đủ. `traffic_filter` là ràng buộc bắt buộc trước fusion trong luồng KIS/QA
-# chính (xem search_main() ở trên + HybridSearchService.search()) - chỉ bỏ phần tách tab riêng.
+# There are no standalone "Traffic Analytics" endpoints: the Qdrant payload only has counts and
+# ratios, and the Mongo 'traffic_detections' collection is not fully loaded. `traffic_filter`
+# stays a pre-fusion constraint in the KIS/QA flow (see search_main() and HybridSearchService.search()).
 # ─────────────────────────────────────────────────────────────────────────────

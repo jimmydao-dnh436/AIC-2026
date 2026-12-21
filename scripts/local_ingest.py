@@ -4,6 +4,7 @@
 # - MongoDB Cloud: Collection 'ocr' (từ metadata_ocr) + Collection 'asr' (từ metadata_asr_clean)
 # ==============================================================================
 
+import contextlib
 import os
 import glob
 import json
@@ -132,10 +133,8 @@ def setup_local_qdrant(qdrant_url: str, drop: bool = False) -> QdrantClient:
         print("✅ Đã tạo Qdrant Collection thành công.")
 
     for field, schema in [("video_id", "keyword"), ("idx", "integer")]:
-        try:
+        with contextlib.suppress(Exception):
             qc.create_payload_index(collection_name=COLLECTION_NAME, field_name=field, field_schema=schema)
-        except Exception:
-            pass
 
     return qc
 
@@ -387,7 +386,7 @@ def run_ingestion(paths: dict, qc: QdrantClient, db=None, batch_size: int = 250,
         cnt_ocr = db.ocr.count_documents({})
         cnt_asr = db.asr.count_documents({})
         print(f"   • MongoDB Atlas : {cnt_ocr} OCR records (bảng 'ocr') + {cnt_asr} ASR records (bảng 'asr')")
-    print(f"   • Dashboard Qdrant Local: http://localhost:6333/dashboard")
+    print("   • Dashboard Qdrant Local: http://localhost:6333/dashboard")
     print("=" * 70)
 
 

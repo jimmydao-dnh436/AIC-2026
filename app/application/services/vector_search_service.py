@@ -19,7 +19,7 @@ class VectorSearchService:
     def __init__(self, qdrant_store: QdrantVectorStore):
         """Khởi tạo vector store và chỉ nạp DUY NHẤT 1 Model được cấu hình trong ACTIVE_MODEL."""
         self.qdrant_store = qdrant_store
-        
+
         # Đọc cấu hình model cho máy này từ biến môi trường ACTIVE_MODEL (mặc định: jina)
         self.active_model = (os.getenv("ACTIVE_MODEL", "jina") or "jina").strip().lower()
         logger.info("=================================================================")
@@ -67,8 +67,7 @@ class VectorSearchService:
 
         if len(all_results) == 1:
             return all_results[0]
-        else:
-            return _topk_fusion(all_results, k=k)
+        return _topk_fusion(all_results, k=k)
 
     def _encode_queries(self, queries):
         """Bounded in-memory embedding cache; database results are never cached.
@@ -87,7 +86,8 @@ class VectorSearchService:
             if len(encoded) != len(missing):
                 raise ValueError('Encoder returned an unexpected number of query vectors')
             with self._query_cache_lock:
-                for key, vec in zip(missing, encoded):
+                # Lengths were verified equal above, so strict=True cannot raise here.
+                for key, vec in zip(missing, encoded, strict=True):
                     cached[key] = np.asarray(vec, dtype=np.float32).copy()
                     self._query_cache[key] = cached[key]
                     self._query_cache.move_to_end(key)

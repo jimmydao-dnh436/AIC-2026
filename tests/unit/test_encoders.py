@@ -1,6 +1,5 @@
 """Unit test cho encoders, translation, query augmentation và RRF ranking logic."""
-import numpy as np
-from unittest.mock import patch, MagicMock
+from unittest.mock import patch
 from app.infrastructure.embedding.encoders import (
     translate_vi_to_en, augment_query, get_encoder
 )

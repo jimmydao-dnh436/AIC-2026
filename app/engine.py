@@ -1,4 +1,3 @@
-import asyncio
 import logging
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
@@ -28,7 +27,7 @@ async def lifespan(app: FastAPI):
         _warmup()
     except Exception as e:
         logger.warning("[WARNING] Ghi chu khoi dong model: %s", e)
-    
+
     yield
     logger.info("Dang dong ung dung...")
 

@@ -6,7 +6,8 @@ Không phụ thuộc vào bất kỳ framework hay database cụ thể nào.
 """
 from dataclasses import dataclass, field
 from typing import Optional
-from uuid import UUID
+
+from app.domain.constants import DEFAULT_FPS
 
 
 @dataclass
@@ -28,4 +29,4 @@ class Keyframe:
     path:          Optional[str]  = None   # Đường dẫn file ảnh keyframe
     video_url:     Optional[str]  = None   # YouTube URL (nếu có)
     frame_stamp:   Optional[float]= None   # Timestamp (giây) trong video
-    fps:           int            = 25
+    fps:           int            = DEFAULT_FPS

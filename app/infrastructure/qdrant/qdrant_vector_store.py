@@ -48,12 +48,8 @@ class QdrantVectorStore(VectorStorePort):
     def get_payload_by_indices(self, indices: list[int]) -> list[dict[str, Any]]:
         """Lấy danh sách payload metadata của các keyframe trực tiếp từ Qdrant theo danh sách idx.
 
-        LƯU Ý (2026-09-25): Trước đây hàm này đoán point_id bằng uuid5(f"frame_{idx}") rồi
-        gọi client.retrieve(ids=...). Cách này CHỈ đúng với các điểm được nạp bằng scheme ID
-        cũ. Các batch mới (L25, Batch 2) dùng scheme ID mới uuid5(f"{video_id}_{frame_id}")
-        nên sẽ không bao giờ được tìm thấy qua retrieve-by-guessed-id, khiến payload "biến mất"
-        một cách âm thầm trong HybridSearch/QA/TRAKE. Đã sửa: query trực tiếp theo field "idx"
-        trong payload bằng scroll()+Filter, không phụ thuộc vào scheme sinh point_id.
+        Why: filters on the payload "idx" field instead of guessing point IDs, because
+        different ingest batches use different point-ID schemes.
         """
         if not self.client or not indices:
             return []
@@ -77,29 +73,11 @@ class QdrantVectorStore(VectorStorePort):
         """Lấy TOÀN BỘ video_id phân biệt có trong Qdrant (mọi collection L25/M/S/N, bất kể
         video đó đã có OCR/ASR trong MongoDB hay chưa).
 
-        (2026-09-26) Trước đây "Lọc theo Video ID" trên UI dùng
-        MongoMetadataRepository.list_video_ids() - hàm đó chỉ distinct('video_id') trên
-        COLLECTION OCR của Mongo, nên video nào chưa được ingest OCR (vd một số video M-
-        collection batch 2) sẽ hoàn toàn vắng mặt khỏi danh sách dù vẫn tồn tại đầy đủ trong
-        Qdrant. Hàm này lấy trực tiếp từ Qdrant - nguồn duy nhất có đủ mọi video không phụ
-        thuộc tiến độ ingest OCR/ASR.
-
-        Ưu tiên Qdrant Facet API (client.facet(), có từ Qdrant server 1.10+ - server hiện tại
-        1.19.0 đã hỗ trợ, và field 'video_id' đã có payload index sẵn trong _ensure_collection())
-        vì nhanh hơn nhiều so với quét toàn bộ ~500k point. Nếu client/server không hỗ trợ facet
-        (vd qdrant-client cài trên máy nào đó là bản cũ hơn), fallback về scroll() thủ công, chỉ
-        đọc field 'video_id' (with_payload=["video_id"]) để nhẹ, phân trang bằng offset tới khi
-        hết điểm.
-
-        LƯU Ý (2026-09-26, đã xác minh trực tiếp bằng inspect.signature() trên qdrant-client
-        1.19.1 - bản cài thật trên máy user): facet() của bản client này KHÔNG có tham số
-        'offset' và KHÔNG phân trang cursor (FacetResponse chỉ có field 'hits', không có
-        'next_page_offset') - khác với API 1 số bản/server khác. Gọi facet(offset=...) làm
-        toàn bộ lệnh gọi ném lỗi "Unknown arguments: ['offset']", khiến facet() luôn fail và
-        rơi vào nhánh except - ĐÃ SỬA: gọi facet() ĐÚNG 1 LẦN DUY NHẤT với 'limit' đủ lớn để
-        lấy hết mọi giá trị phân biệt trong 1 lần (tổng số video_id phân biệt trong kho hiện
-        chỉ vài trăm - N001..N100 x nhiều V, M01..M10 x ~31 video, S01, L21..L30 - không tới
-        100.000), kèm exact=True để đảm bảo kết quả chính xác tuyệt đối (không xấp xỉ).
+        Why: Qdrant is the only store that holds every video regardless of OCR/ASR ingest
+        progress. Uses the Facet API (fast, needs the 'video_id' payload index) and falls back
+        to a paged scroll() when the client/server lacks it. facet() has no 'offset' parameter
+        in the installed qdrant-client, so it is called once with a limit above the number of
+        distinct videos.
         """
         if not self.client:
             return []
@@ -190,15 +168,9 @@ class QdrantVectorStore(VectorStorePort):
                     COLLECTION_NAME,
                 )
 
-            # Đảm bảo có payload index trên 'idx' (INTEGER) và 'video_id' (KEYWORD).
-            #
-            # LƯU DO (2026-09-25): get_payload_by_indices()/get_vector_by_idx() vừa được sửa để
-            # lọc trực tiếp theo field 'idx' trong payload (scroll()+Filter) thay vì đoán point_id
-            # - và mọi hàm xoá/lấy dữ liệu theo video (video_matrix, temporal_neighbors, các script
-            # ingest xoá-trước-khi-nạp-lại) đều lọc theo 'video_id'. Không có payload index, Qdrant
-            # vẫn trả kết quả ĐÚNG nhưng phải quét toàn bộ collection cho mỗi lần lọc (chậm dần khi
-            # dữ liệu lớn lên qua nhiều batch). Tạo index 1 lần, idempotent - gọi lại nhiều lần
-            # (mỗi lần khởi động app) không gây lỗi, Qdrant tự bỏ qua nếu index đã tồn tại.
+            # Ensure payload indexes on 'idx' (INTEGER) and 'video_id' (KEYWORD).
+            # Why: lookups filter on these fields; without an index Qdrant scans the whole
+            # collection on every filter. Creation is idempotent, so running it on each start is safe.
             try:
                 self.client.create_payload_index(
                     collection_name=COLLECTION_NAME,
@@ -448,7 +420,8 @@ class QdrantVectorStore(VectorStorePort):
                     if idx is None:
                         try:
                             idx = int(res.id)
-                        except Exception:
+                        except (TypeError, ValueError):
+                            # Non-numeric point IDs (e.g. UUID strings) carry no idx.
                             pass
                     if idx is not None:
                         res_tuples.append((int(idx), float(res.score)))
@@ -468,9 +441,8 @@ class QdrantVectorStore(VectorStorePort):
     def get_vector_by_idx(self, idx: int, model_name: str = "jina") -> Optional[list[float]]:
         """Lấy vector embedding của một keyframe theo chỉ số idx.
 
-        LƯU Ý (2026-09-25): tương tự get_payload_by_indices, đã bỏ cách đoán point_id qua
-        uuid5(f"frame_{idx}") + retrieve(ids=...) (chỉ đúng với scheme ID cũ) và thay bằng
-        scroll()+Filter theo field "idx" trong payload, hoạt động đúng với mọi scheme ID.
+        Why: like get_payload_by_indices, filters on the payload "idx" field so it works
+        with every point-ID scheme.
         """
         if self.client:
             try:

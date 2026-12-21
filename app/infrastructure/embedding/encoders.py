@@ -95,7 +95,7 @@ class JinaEncoder(EmbeddingPort):
         try:
             from transformers import AutoModel
             target_dtype = torch.float16 if torch.cuda.is_available() else torch.float32
-            
+
             # 1. Thu nap offline voi local_files_only=True de tranh bi treo do HuggingFace network rate limit
             try:
                 self.model = AutoModel.from_pretrained(
@@ -123,7 +123,7 @@ class JinaEncoder(EmbeddingPort):
             logger.info("[READY] Jina model '%s' (1024d) da san sang tren RAM!", self.model_name)
         except Exception as e:
             logger.error("[ERROR] Loi khi nap Jina Encoder: %s", e)
-            raise RuntimeError(f"Khong the khoi tao JinaEncoder: {e}")
+            raise RuntimeError(f"Khong the khoi tao JinaEncoder: {e}") from e
 
     def encode_text(self, queries: list[str]) -> np.ndarray:
         """Mã hóa danh sách câu truy vấn thành vector đặc trưng 1024 chiều chuẩn hóa L2."""
@@ -178,7 +178,7 @@ class ClipEncoder(EmbeddingPort):
             logger.info("✅ OpenCLIP '%s' (1280d) đã nạp thành công vào RAM!", self.model_name)
         except Exception as e:
             logger.error("❌ Lỗi khi nạp OpenCLIP Encoder: %s", e)
-            raise RuntimeError(f"Không thể khởi tạo ClipEncoder: {e}")
+            raise RuntimeError(f"Không thể khởi tạo ClipEncoder: {e}") from e
 
     def encode_text(self, queries: list[str]) -> np.ndarray:
         """Dịch sang Tiếng Anh và mã hóa thành vector đặc trưng 1280 chiều chuẩn hóa L2."""
@@ -271,7 +271,7 @@ class BEiT3Encoder(EmbeddingPort):
             logger.info("✅ BEiT-3 model (1024d) đã nạp thành công vào RAM!")
         except Exception as e:
             logger.error("❌ Lỗi khi nạp BEiT-3 Encoder: %s", e)
-            raise RuntimeError(f"Không thể khởi tạo BEiT3Encoder: {e}")
+            raise RuntimeError(f"Không thể khởi tạo BEiT3Encoder: {e}") from e
 
     def encode_text(self, queries: list[str]) -> np.ndarray:
         """Dịch sang Tiếng Anh và mã hóa thành vector đặc trưng 1024 chiều chuẩn hóa L2."""

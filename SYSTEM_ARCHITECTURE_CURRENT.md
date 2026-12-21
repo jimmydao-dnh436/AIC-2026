@@ -159,7 +159,7 @@ Chức năng **OCR** và **ASR** là hai trụ cột truy xuất văn bản đư
 
 1. **Đối với bài toán KIS:** OCR và ASR đóng vai trò là 2 kênh lọc độc lập, kết hợp cùng Visual Vector qua thuật toán RRF để đẩy các khung hình vừa đúng bối cảnh vừa có đúng chữ/lời thoại lên Top 1.
 2. **Đối với bài toán Video QA:** OCR và ASR được nhập trực tiếp tương tự KIS để khoanh vùng phân cảnh chứa bằng chứng, đồng thời dải lời thoại ASR $\pm 15$ giây được tự động hiển thị để người dùng đọc thông tin trả lời.
-3. **Đối với bài toán TRAKE:** OCR và ASR được gọi qua các hàm Scoped Helpers (`ocr_frame_ids_in_video`, `asr_ranges_in_video`) để đảm bảo không bỏ sót các video có từ khóa văn bản đặc thù trong chuỗi sự kiện.
+3. **Đối với bài toán TRAKE:** OCR và ASR được truy vấn qua `search_ocr` và `search_asr` của `MongoMetadataRepository` để đảm bảo không bỏ sót các video có từ khóa văn bản đặc thù trong chuỗi sự kiện.
 
 ---
 
@@ -193,7 +193,7 @@ Giải quyết bài toán tìm chuỗi sự kiện $E_1 \rightarrow E_2 \rightar
 
 1. **Tầng 1 (Global Video Retrieval & OCR/ASR Injection):**
    - Tìm kiếm vector từng sự kiện trên Qdrant.
-   - Gọi `ocr_frame_ids_in_video` và `asr_ranges_in_video` để gom các video có từ khóa chữ/lời thoại trùng khớp, đảm bảo không bỏ sót video ứng viên tiềm năng.
+   - Gọi `search_ocr` và `search_asr` để gom các video có từ khóa chữ/lời thoại trùng khớp, đảm bảo không bỏ sót video ứng viên tiềm năng.
 2. **Tầng 2 (Viterbi Prefix-Max DP Alignment):**
    - Xây dựng ma trận độ tương đồng $S \in \mathbb{R}^{N \times T}$ giữa $N$ sự kiện và $T$ khung hình của video.
    - Áp dụng thuật toán quy hoạch động Viterbi kết hợp Prefix-Max để cực đại hóa tổng điểm tương đồng:

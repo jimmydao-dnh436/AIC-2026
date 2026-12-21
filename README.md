@@ -1,5 +1,7 @@
 # AIC 2026 Video Retrieval
 
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
 Multi-modal video retrieval system for the AIC 2026 contest: FastAPI, Qdrant, MongoDB and a React UI.
 
 ## Table of Contents
@@ -275,6 +277,10 @@ There is no contribution guide or commit convention in this repository yet. Open
 - passes `python -m pytest`;
 - updates `API_DOCS.md` when an endpoint changes.
 
+By submitting a pull request you agree that your contribution is licensed under the [MIT License](LICENSE).
+
 ## License
 
-No license has been chosen yet. Until the team adds a license file, all rights are reserved.
+The source code in this repository is released under the [MIT License](LICENSE).
+
+The MIT License covers this repository's code only. The model weights, the contest dataset and the third-party libraries listed under [Acknowledgments](#acknowledgments) keep their own licenses and terms of use; check each one before you redistribute it or use it commercially.

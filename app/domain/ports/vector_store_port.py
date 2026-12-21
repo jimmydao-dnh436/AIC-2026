@@ -73,3 +73,33 @@ class VectorStorePort(ABC):
         trả về danh sách idx khớp - cùng "hợp đồng trả về" với mongo_repo.fuzzy_search(),
         để cắm thẳng vào cơ chế hợp nhất RRF hiện có trong HybridSearchService."""
         ...
+
+    @abstractmethod
+    def get_available_vectors(self) -> set[str]:
+        """Return the named vectors (e.g. jina, clip, beit3) present in the collection."""
+        ...
+
+    @abstractmethod
+    def list_video_ids(self) -> list[str]:
+        """Return every distinct video_id in the vector store, regardless of OCR/ASR ingest."""
+        ...
+
+    @abstractmethod
+    def keyframes_for_asr_span(self, span: dict, limit: int = 100) -> list[dict]:
+        """Return indexed keyframe payloads inside an ASR span (video_id plus frame/time bounds)."""
+        ...
+
+    @abstractmethod
+    def group_search_video_ids(
+        self,
+        query_vector: list[float],
+        using: str,
+        limit: int,
+    ) -> Optional[list[str]]:
+        """Group-by-video ANN search: return video ids ordered by their best-matching keyframe.
+
+        One keyframe per video is considered (group_size=1), so the result lists distinct videos.
+        Returns None when grouped search is unavailable (no connection or the query failed);
+        callers then fall back to vector_search.
+        """
+        ...

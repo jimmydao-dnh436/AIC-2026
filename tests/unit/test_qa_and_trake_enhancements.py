@@ -7,7 +7,6 @@ from app.application.services.trake_alignment_service import TRAKEAlignmentServi
 
 def test_qa_evidence_frame_retrieval_pure_vector():
     mock_mongo = MagicMock()
-    mock_mongo.db = None
     mock_qdrant = MagicMock()
     mock_qdrant.get_payload_by_indices.return_value = [
         {"idx": 101, "video_id": "L21_V001", "frame_id": 500, "fps": 25, "frame_stamp": 20.0}
@@ -46,7 +45,7 @@ def test_qa_evidence_frame_retrieval_pure_vector():
 
 def test_trake_event_span_keyframes_margin(monkeypatch):
     # Span selection uses stored timestamps and must not load a real embedding model.
-    monkeypatch.setattr("app.application.services.trake_alignment_service.get_encoder", lambda _: MagicMock())
+    mock_query_encoding = MagicMock()  # port stub: get_encoder returns a mock, no model is loaded
     mock_qdrant = MagicMock()
     mock_mongo = MagicMock()
 
@@ -61,6 +60,7 @@ def test_trake_event_span_keyframes_margin(monkeypatch):
     trake_service = TRAKEAlignmentService(
         qdrant_store=mock_qdrant,
         mongo_repo=mock_mongo,
+        query_encoding=mock_query_encoding,
     )
 
     # E1 ở frame 1010 (index 10), E2 ở frame 1020 (index 20)
@@ -96,7 +96,6 @@ def test_qa_question_cleaning_and_jina_defaults():
     assert "chiếc xe ô tô" in cleaned2.lower()
 
     mock_mongo = MagicMock()
-    mock_mongo.db = None
     mock_qdrant = MagicMock()
     mock_qdrant.get_payload_by_indices.return_value = []
     mock_ocr = MagicMock()
@@ -133,11 +132,10 @@ def test_qa_asr_segment_deduplication_single_first_frame():
     thì chỉ giữ lại duy nhất 1 frame đầu tiên (frame_id sớm nhất) của đoạn ASR đó.
     """
     mock_mongo = MagicMock()
-    mock_asr_col = MagicMock()
-    mock_mongo.asr_collection = mock_asr_col
 
     # Giả lập 1 phân đoạn ASR duy nhất kéo dài từ 4.0s đến 15.0s (frame 100 -> 375)
-    mock_asr_col.find.return_value = [
+    # The service now reads ASR segments through the metadata port, not the raw collection.
+    mock_mongo.asr_segments_for_video_ranges.return_value = [
         {
             "_id": "seg_001",
             "video_id": "L01_V001",

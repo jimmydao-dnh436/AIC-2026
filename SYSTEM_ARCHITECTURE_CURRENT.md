@@ -83,6 +83,18 @@ flowchart TD
     EMBEDDING_ENGINES -.->|Đọc trọng số offline| LocalModelCache
 ```
 
+### 2.1. Quy tắc phụ thuộc giữa các tầng (Dependency Rules)
+
+Kiến trúc là layered/hexagonal monolith. Các quy tắc sau được kiểm tra tự động bởi `tests/unit/test_architecture.py` (quét AST, vi phạm sẽ làm test fail):
+
+1. `app/domain` không import `application`, `infrastructure`, `handler` hay `container`.
+2. `app/application` chỉ import `domain`; không import driver DB/model.
+3. `app/infrastructure` chỉ import `domain`; các adapter triển khai các port.
+4. `app/handler` import `application`, `domain` và `container` (để wiring), không bao giờ import `infrastructure`.
+5. Chỉ `app/container.py`, `app/engine.py`, `app/main.py` được import các lớp infrastructure cụ thể; service nhận phụ thuộc qua constructor, khai báo kiểu theo port.
+
+Các port nằm trong `app/domain/ports/`: `VectorStorePort` (Qdrant), `MetadataRepositoryPort` (`metadata_repository_port.py`, MongoDB), `EmbeddingPort` và `QueryEncodingPort` (encoder, dịch và augment câu truy vấn).
+
 ---
 
 ## 3. CÁC THÀNH PHẦN VÀ CƠ CHẾ HOẠT ĐỘNG HIỆN TẠI

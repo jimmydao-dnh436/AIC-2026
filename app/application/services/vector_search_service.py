@@ -5,10 +5,8 @@ import numpy as np
 from collections import OrderedDict
 from threading import RLock
 
-from app.infrastructure.qdrant.qdrant_vector_store import QdrantVectorStore
-from app.infrastructure.embedding.encoders import (
-    get_encoder, augment_query
-)
+from app.domain.ports.embedding_port import QueryEncodingPort
+from app.domain.ports.vector_store_port import VectorStorePort
 
 logger = logging.getLogger(__name__)
 
@@ -16,9 +14,10 @@ logger = logging.getLogger(__name__)
 class VectorSearchService:
     """Dịch vụ tìm kiếm vector tương đồng trên Qdrant — Tối ưu hóa: 1 máy chỉ nạp 1 Model duy nhất lên RAM."""
 
-    def __init__(self, qdrant_store: QdrantVectorStore):
+    def __init__(self, qdrant_store: VectorStorePort, query_encoding: QueryEncodingPort):
         """Khởi tạo vector store và chỉ nạp DUY NHẤT 1 Model được cấu hình trong ACTIVE_MODEL."""
         self.qdrant_store = qdrant_store
+        self.query_encoding = query_encoding
 
         # Đọc cấu hình model cho máy này từ biến môi trường ACTIVE_MODEL (mặc định: jina)
         self.active_model = (os.getenv("ACTIVE_MODEL", "jina") or "jina").strip().lower()
@@ -26,7 +25,7 @@ class VectorSearchService:
         logger.info("[INIT] KHOI TAO SINGLE-MODEL RETRIEVAL: MODEL ACTIVE = [%s]", self.active_model.upper())
         logger.info("=================================================================")
 
-        self.encoder = get_encoder(self.active_model)
+        self.encoder = self.query_encoding.get_encoder(self.active_model)
         self._query_cache = OrderedDict()
         self._query_cache_lock = RLock()
         logger.info("[OK] Da nap thanh cong Encoder [%s] duy nhat cho may nay!", self.active_model.upper())
@@ -47,7 +46,7 @@ class VectorSearchService:
         text_query = query.strip()
         queries = [text_query]
         if augment:
-            queries = augment_query(text_query, num=5)
+            queries = self.query_encoding.augment_query(text_query, num=5)
 
         # Luôn sử dụng encoder duy nhất đang chạy trên máy này
         embeddings = self._encode_queries(queries)

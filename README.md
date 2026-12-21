@@ -52,11 +52,15 @@ flowchart LR
     UI["frontend/src: React + Vite, port 3000"] -->|"/api proxy"| API["app/main.py + app/engine.py: FastAPI, port 8000"]
     API --> H["app/handler: router.py, resolution_files.py"]
     H --> C["app/container.py: dependency injection"]
-    C --> S["app/application/services"]
+    H --> S["app/application/services"]
+    C --> S
     S --> D["app/domain: entities, enums, ports, lexical matching"]
-    S --> E["app/infrastructure/embedding/encoders.py: jina, clip, beit3"]
-    S --> Q["app/infrastructure/qdrant/qdrant_vector_store.py"]
-    S --> M["app/infrastructure/mongodb/mongo_repository.py"]
+    C --> E["app/infrastructure/embedding/encoders.py: jina, clip, beit3"]
+    C --> Q["app/infrastructure/qdrant/qdrant_vector_store.py"]
+    C --> M["app/infrastructure/mongodb/mongo_repository.py"]
+    E -.->|implements ports| D
+    Q -.->|implements ports| D
+    M -.->|implements ports| D
     S -.-> L["LLM providers, optional"]
     Q --> QD[("Qdrant")]
     M --> MG[("MongoDB")]
@@ -68,13 +72,19 @@ flowchart LR
 | `app/handler/` | HTTP routes (`router.py`) and the saved-resolution routes (`resolution_files.py`). |
 | `app/container.py` | Wires services and infrastructure with `dependency-injector`. |
 | `app/application/` | Search, reranking, Q&A, TRAKE and cross-temporal services. |
-| `app/domain/` | Entities, enums, abstract ports for the vector store and embedder, lexical matching. |
+| `app/domain/` | Entities, enums, lexical matching, and the abstract ports in `app/domain/ports/`: `VectorStorePort`, `MetadataRepositoryPort` (`metadata_repository_port.py`), `EmbeddingPort` and `QueryEncodingPort`. |
 | `app/infrastructure/` | Concrete encoders, Qdrant store, MongoDB repository. |
 | `scripts/` | Data ingestion and index-creation scripts. |
 | `frontend/` | Web UI. |
 | `tests/` | Backend tests. |
 
-Services import the concrete Qdrant and MongoDB classes directly in most places, so the ports in `app/domain/ports/` are not yet the only dependency boundary.
+Dependency rules (enforced by `tests/unit/test_architecture.py`, an AST scan that fails on any violation):
+
+1. `app/domain` imports nothing from `application`, `infrastructure`, `handler` or the container.
+2. `app/application` imports only `domain`; it never imports a database or model driver.
+3. `app/infrastructure` imports only `domain`; its adapters implement the ports.
+4. `app/handler` imports `application`, `domain` and the container (for wiring), never `infrastructure`.
+5. Only `app/container.py`, `app/engine.py` and `app/main.py` may import concrete infrastructure classes. Services receive their collaborators through constructors, typed against the ports.
 
 ## Install
 

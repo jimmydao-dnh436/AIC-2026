@@ -1,8 +1,8 @@
 import logging
 from typing import Optional, Any
 
-from app.infrastructure.mongodb.mongo_repository import MongoMetadataRepository
-from app.infrastructure.qdrant.qdrant_vector_store import QdrantVectorStore
+from app.domain.ports.metadata_repository_port import MetadataRepositoryPort
+from app.domain.ports.vector_store_port import VectorStorePort
 from app.application.services.ocr_search_service import OCRSearchService
 from app.application.services.asr_search_service import ASRSearchService
 from app.application.services.hybrid_search_service import HybridSearchService
@@ -28,8 +28,8 @@ class QAAnsweringService:
 
     def __init__(
         self,
-        mongo_repo: MongoMetadataRepository,
-        qdrant_store: QdrantVectorStore,
+        mongo_repo: MetadataRepositoryPort,
+        qdrant_store: VectorStorePort,
         ocr_service: OCRSearchService,
         asr_service: ASRSearchService,
         hybrid_service: HybridSearchService,
@@ -185,108 +185,93 @@ class QAAnsweringService:
                 d.update(payload_map[int(idx)])
 
         # 3. Tự động nạp Lời thoại ASR theo Timestamp & Xác định Phân đoạn ASR của từng khung hình
-        asr_col = getattr(self.mongo_repo, "asr_collection", None)
-        if asr_col is None and self.mongo_repo.db is not None:
-            asr_col = self.mongo_repo.db.get("asr")
-
-        if asr_col is not None:
-            try:
-                video_ranges: dict[str, list[float]] = {}
-                for d in candidate_docs:
-                    v_id = d.get("video_id") or d.get("L", "")
-                    stamp = d.get("frame_stamp")
-                    if stamp is None and "frame_id" in d and d.get("fps"):
-                        try:
-                            stamp = float(d["frame_id"]) / float(d["fps"])
-                        except (ValueError, ZeroDivisionError):
-                            stamp = 0.0
-                    elif stamp is None and "frame_id" in d:
-                        try:
-                            stamp = float(d["frame_id"]) / float(DEFAULT_FPS)
-                        except (ValueError, TypeError):
-                            stamp = 0.0
-                    elif stamp is None:
+        try:
+            video_ranges: dict[str, list[float]] = {}
+            for d in candidate_docs:
+                v_id = d.get("video_id") or d.get("L", "")
+                stamp = d.get("frame_stamp")
+                if stamp is None and "frame_id" in d and d.get("fps"):
+                    try:
+                        stamp = float(d["frame_id"]) / float(d["fps"])
+                    except (ValueError, ZeroDivisionError):
                         stamp = 0.0
-                    d["_computed_stamp"] = float(stamp)
+                elif stamp is None and "frame_id" in d:
+                    try:
+                        stamp = float(d["frame_id"]) / float(DEFAULT_FPS)
+                    except (ValueError, TypeError):
+                        stamp = 0.0
+                elif stamp is None:
+                    stamp = 0.0
+                d["_computed_stamp"] = float(stamp)
 
-                    if v_id:
-                        v_str = str(v_id)
-                        if v_str not in video_ranges:
-                            video_ranges[v_str] = [stamp, stamp]
-                        else:
-                            video_ranges[v_str][0] = min(video_ranges[v_str][0], stamp)
-                            video_ranges[v_str][1] = max(video_ranges[v_str][1], stamp)
+                if v_id:
+                    v_str = str(v_id)
+                    if v_str not in video_ranges:
+                        video_ranges[v_str] = [stamp, stamp]
+                    else:
+                        video_ranges[v_str][0] = min(video_ranges[v_str][0], stamp)
+                        video_ranges[v_str][1] = max(video_ranges[v_str][1], stamp)
 
-                if video_ranges:
-                    or_filters = [
-                        {
-                            "video_id": vid,
-                            "t_start": {"$lte": max_s + ASR_CONTEXT_SECONDS},
-                            "t_end": {"$gte": max(0.0, min_s - ASR_CONTEXT_SECONDS)},
-                        }
-                        for vid, (min_s, max_s) in video_ranges.items()
-                    ]
-                    asr_query_filter = {"$or": or_filters} if len(or_filters) > 1 else or_filters[0]
-                    asr_cursor = asr_col.find(
-                        asr_query_filter,
-                        {"_id": 1, "video_id": 1, "t_start": 1, "t_end": 1, "frame_start": 1, "frame_end": 1, "text": 1}
-                    )
-                    if hasattr(asr_cursor, "limit"):
-                        asr_cursor = asr_cursor.limit(MAX_ASR_SEGMENTS)
+            asr_segments = None
+            if video_ranges:
+                asr_segments = self.mongo_repo.asr_segments_for_video_ranges(
+                    video_ranges, ASR_CONTEXT_SECONDS, MAX_ASR_SEGMENTS
+                )
 
-                    asr_by_video: dict[str, list[dict[str, Any]]] = {}
-                    for seg in asr_cursor:
-                        vid = seg.get("video_id")
-                        if vid:
-                            asr_by_video.setdefault(str(vid), []).append(seg)
+            if asr_segments is not None:
+                asr_by_video: dict[str, list[dict[str, Any]]] = {}
+                for seg in asr_segments:
+                    vid = seg.get("video_id")
+                    if vid:
+                        asr_by_video.setdefault(str(vid), []).append(seg)
 
-                    for d in candidate_docs:
-                        v_id = str(d.get("video_id") or d.get("L", "")).strip()
-                        stamp = d.get("_computed_stamp", 0.0)
+                for d in candidate_docs:
+                    v_id = str(d.get("video_id") or d.get("L", "")).strip()
+                    stamp = d.get("_computed_stamp", 0.0)
+                    f_id = None
+                    try:
+                        if d.get("frame_id") is not None:
+                            f_id = int(d["frame_id"])
+                    except (ValueError, TypeError):
                         f_id = None
-                        try:
-                            if d.get("frame_id") is not None:
-                                f_id = int(d["frame_id"])
-                        except (ValueError, TypeError):
-                            f_id = None
 
-                        matching_texts: list[str] = []
-                        matched_primary_seg = None
+                    matching_texts: list[str] = []
+                    matched_primary_seg = None
 
-                        for seg in asr_by_video.get(v_id, []):
-                            t_s = float(seg.get("t_start", 0.0))
-                            t_e = float(seg.get("t_end", 0.0))
-                            fs = seg.get("frame_start")
-                            fe = seg.get("frame_end")
+                    for seg in asr_by_video.get(v_id, []):
+                        t_s = float(seg.get("t_start", 0.0))
+                        t_e = float(seg.get("t_end", 0.0))
+                        fs = seg.get("frame_start")
+                        fe = seg.get("frame_end")
 
-                            # Kiểm tra frame có rơi đúng vào phân đoạn ASR này không
-                            in_seg = False
-                            if fs is not None and fe is not None and f_id is not None:
-                                in_seg = (int(fs) - FRAME_SEGMENT_TOLERANCE <= f_id <= int(fe) + FRAME_SEGMENT_TOLERANCE)
-                            elif t_s - SEGMENT_EDGE_SECONDS <= stamp <= t_e + SEGMENT_EDGE_SECONDS:
-                                in_seg = True
+                        # Kiểm tra frame có rơi đúng vào phân đoạn ASR này không
+                        in_seg = False
+                        if fs is not None and fe is not None and f_id is not None:
+                            in_seg = (int(fs) - FRAME_SEGMENT_TOLERANCE <= f_id <= int(fe) + FRAME_SEGMENT_TOLERANCE)
+                        elif t_s - SEGMENT_EDGE_SECONDS <= stamp <= t_e + SEGMENT_EDGE_SECONDS:
+                            in_seg = True
 
-                            if in_seg and matched_primary_seg is None:
-                                matched_primary_seg = seg
+                        if in_seg and matched_primary_seg is None:
+                            matched_primary_seg = seg
 
-                            if t_s <= stamp + ASR_CONTEXT_SECONDS and t_e >= max(0.0, stamp - ASR_CONTEXT_SECONDS):
-                                t = seg.get("text", "").strip()
-                                if t and t not in matching_texts:
-                                    matching_texts.append(t)
+                        if t_s <= stamp + ASR_CONTEXT_SECONDS and t_e >= max(0.0, stamp - ASR_CONTEXT_SECONDS):
+                            t = seg.get("text", "").strip()
+                            if t and t not in matching_texts:
+                                matching_texts.append(t)
 
-                        # Gán đoạn hội thoại xung quanh để hiển thị
-                        if matching_texts and (not d.get("asr_text") or len(str(d.get("asr_text")).strip()) < MIN_ASR_TEXT_LEN):
-                            d["asr_text"] = " ".join(matching_texts[:MAX_ASR_SNIPPETS])
+                    # Gán đoạn hội thoại xung quanh để hiển thị
+                    if matching_texts and (not d.get("asr_text") or len(str(d.get("asr_text")).strip()) < MIN_ASR_TEXT_LEN):
+                        d["asr_text"] = " ".join(matching_texts[:MAX_ASR_SNIPPETS])
 
-                        # Gán định danh phân đoạn ASR để gom nhóm
-                        if matched_primary_seg:
-                            seg_id = str(matched_primary_seg.get("_id") or f"{round(float(matched_primary_seg.get('t_start', 0)), 1)}_{round(float(matched_primary_seg.get('t_end', 0)), 1)}")
-                            d["_asr_segment_key"] = (v_id, seg_id)
-                        elif d.get("asr_text") and len(str(d.get("asr_text")).strip()) >= MIN_ASR_TEXT_LEN:
-                            # Fallback nếu frame đã có asr_text từ MongoDB search_asr
-                            d["_asr_segment_key"] = (v_id, str(d.get("asr_text")).strip()[:SEGMENT_KEY_TEXT_LEN])
-            except Exception as e:
-                logger.debug("Enrich ASR context error: %s", e)
+                    # Gán định danh phân đoạn ASR để gom nhóm
+                    if matched_primary_seg:
+                        seg_id = str(matched_primary_seg.get("_id") or f"{round(float(matched_primary_seg.get('t_start', 0)), 1)}_{round(float(matched_primary_seg.get('t_end', 0)), 1)}")
+                        d["_asr_segment_key"] = (v_id, seg_id)
+                    elif d.get("asr_text") and len(str(d.get("asr_text")).strip()) >= MIN_ASR_TEXT_LEN:
+                        # Fallback nếu frame đã có asr_text từ MongoDB search_asr
+                        d["_asr_segment_key"] = (v_id, str(d.get("asr_text")).strip()[:SEGMENT_KEY_TEXT_LEN])
+        except Exception as e:
+            logger.debug("Enrich ASR context error: %s", e)
 
         # 4. Gom nhóm theo đoạn ASR: Nếu nhiều frame thuộc cùng 1 đoạn ASR thì chỉ giữ lại frame đầu tiên của đoạn đó
         grouped_by_asr: dict[Any, list[dict[str, Any]]] = {}

@@ -287,6 +287,32 @@ class QdrantVectorStore(VectorStorePort):
             logger.warning("structured_filter_search failed: %s", e)
             return []
 
+    def group_search_video_ids(
+        self,
+        query_vector: list[float],
+        using: str,
+        limit: int,
+    ) -> Optional[list[str]]:
+        """Group-by-video ANN search (group_size=1); None when unavailable or the query fails.
+
+        Moved unchanged from TRAKEAlignmentService (client.query_points_groups call).
+        """
+        if self.client is None:
+            return None
+        try:
+            groups_result = self.client.query_points_groups(
+                collection_name="aic2026_keyframes",
+                query=query_vector,
+                using=using,
+                group_by="video_id",
+                group_size=1,
+                limit=limit,
+            )
+            return [str(grp.id) for grp in groups_result.groups]
+        except Exception as e:
+            logger.debug("query_points_groups unavailable (%s), fallback to vector_search", e)
+            return None
+
     def keyframes_for_asr_span(self, span: dict, limit: int = 100) -> list[dict]:
         """Join ASR to indexed keyframes even when that video has no OCR records."""
         if not self.client or not span.get("video_id"):

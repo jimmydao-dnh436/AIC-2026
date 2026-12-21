@@ -1,8 +1,8 @@
 import contextlib
 import logging
 from typing import Optional, Any
-from app.infrastructure.qdrant.qdrant_vector_store import QdrantVectorStore
-from app.infrastructure.mongodb.mongo_repository import MongoMetadataRepository
+from app.domain.ports.vector_store_port import VectorStorePort
+from app.domain.ports.metadata_repository_port import MetadataRepositoryPort
 
 logger = logging.getLogger(__name__)
 
@@ -10,7 +10,7 @@ logger = logging.getLogger(__name__)
 class SimilarSearchService:
     """Dịch vụ tìm kiếm các khung hình có vector đặc trưng tương đồng với một khung hình mẫu."""
 
-    def __init__(self, qdrant_store: QdrantVectorStore, mongo_repo: MongoMetadataRepository):
+    def __init__(self, qdrant_store: VectorStorePort, mongo_repo: MetadataRepositoryPort):
         """Khởi tạo vector store và metadata repository."""
         self.qdrant_store = qdrant_store
         self.mongo_repo = mongo_repo

@@ -18,7 +18,7 @@ import torch
 
 logger = logging.getLogger(__name__)
 
-from app.domain.ports.embedding_port import EmbeddingPort
+from app.domain.ports.embedding_port import EmbeddingPort, QueryEncodingPort
 
 # Khởi tạo dịch tự động Google Translator (fallback an toàn, offline-friendly)
 _translator = None
@@ -317,3 +317,23 @@ def get_encoder(model_name: Optional[str] = None):
         else:
             _encoder_cache[m] = JinaEncoder()
     return _encoder_cache[m]
+
+
+class EncoderToolkit(QueryEncodingPort):
+    """Adapter exposing the module-level encoder helpers through QueryEncodingPort.
+
+    Every method resolves the module-level function at call time, so behaviour (singleton
+    cache, translation cache, patching in tests) is exactly that of the plain functions.
+    """
+
+    def get_encoder(self, model_name: Optional[str] = None) -> EmbeddingPort:
+        return get_encoder(model_name)
+
+    def augment_query(self, query: str, num: int = 3, **kwargs) -> list[str]:
+        return augment_query(query, num=num, **kwargs)
+
+    def translate_vi_to_en(self, query: str) -> str:
+        return translate_vi_to_en(query)
+
+    def translate_events_batch(self, events: list[str]) -> list[str]:
+        return translate_events_batch(events)

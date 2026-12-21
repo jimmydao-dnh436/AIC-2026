@@ -1,6 +1,6 @@
 import logging
 from typing import Optional, Any
-from app.infrastructure.mongodb.mongo_repository import MongoMetadataRepository
+from app.domain.ports.metadata_repository_port import MetadataRepositoryPort
 
 logger = logging.getLogger(__name__)
 
@@ -8,7 +8,7 @@ logger = logging.getLogger(__name__)
 class OCRSearchService:
     """Dịch vụ tìm kiếm khung hình dựa trên chữ nhận dạng được qua OCR trên MongoDB."""
 
-    def __init__(self, mongo_repo: MongoMetadataRepository):
+    def __init__(self, mongo_repo: MetadataRepositoryPort):
         """Khởi tạo repository truy vấn metadata MongoDB."""
         self.mongo_repo = mongo_repo
 

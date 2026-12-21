@@ -20,8 +20,8 @@ from app.application.services.province_expansion_service import resolve_province
 from app.application.services.reranking_service import RerankingService
 from app.application.services.qa_answering_service import QAAnsweringService
 from app.application.services.trake_alignment_service import TRAKEAlignmentService
-from app.infrastructure.mongodb.mongo_repository import MongoMetadataRepository
-from app.infrastructure.qdrant.qdrant_vector_store import QdrantVectorStore
+from app.domain.ports.metadata_repository_port import MetadataRepositoryPort
+from app.domain.ports.vector_store_port import VectorStorePort
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -144,7 +144,7 @@ def health(
 @router.get("/api/videos", tags=["utility"])
 @inject
 def list_videos(
-    mongo_repo: MongoMetadataRepository = Depends(Provide[Container.mongo_repo]),
+    mongo_repo: MetadataRepositoryPort = Depends(Provide[Container.mongo_repo]),
     vector_service: VectorSearchService = Depends(Provide[Container.vector_search_service]),
 ) -> dict:
     """Lấy danh sách tất cả các video_id có trong cơ sở dữ liệu.
@@ -538,8 +538,8 @@ async def get_trake_span_keyframes_endpoint(
 @inject
 async def index_frame(
     request: Request,
-    mongo_repo: MongoMetadataRepository = Depends(Provide[Container.mongo_repo]),
-    qdrant_store: QdrantVectorStore = Depends(Provide[Container.qdrant_store]),
+    mongo_repo: MetadataRepositoryPort = Depends(Provide[Container.mongo_repo]),
+    qdrant_store: VectorStorePort = Depends(Provide[Container.qdrant_store]),
 ) -> dict:
     """Nạp một khung hình đơn lẻ vào cả cơ sở dữ liệu MongoDB và Qdrant."""
     doc = await request.json() or {}

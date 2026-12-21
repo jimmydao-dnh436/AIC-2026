@@ -4,11 +4,12 @@ import logging
 from typing import Optional, Any
 from pymongo import MongoClient, ASCENDING
 from app.domain.lexical_matching import lexical_score, phrase_pattern
+from app.domain.ports.metadata_repository_port import MetadataRepositoryPort
 
 logger = logging.getLogger(__name__)
 
 
-class MongoMetadataRepository:
+class MongoMetadataRepository(MetadataRepositoryPort):
     """Quản lý lưu trữ metadata và thực hiện Atlas Search / Fuzzy / Text Search trên MongoDB."""
 
     def __init__(self, uri: Optional[str] = None, db_name: Optional[str] = None):
@@ -332,6 +333,39 @@ class MongoMetadataRepository:
     # 3b. TRAFFIC DETECTION/SEGMENTATION (N-collection, Batch 2) - đọc read-only,
     #     dữ liệu được ghi bởi scripts/ingest_traffic_detections.py.
     # ---------------------------------------------------------------------------
+    def asr_segments_for_video_ranges(
+        self,
+        video_ranges: dict[str, list[float]],
+        context_seconds: float,
+        limit: int,
+    ) -> Optional[list[dict[str, Any]]]:
+        """Return ASR segments overlapping each video's [min, max] stamp range padded by context_seconds.
+
+        Moved unchanged from QAAnsweringService; returns None when no ASR collection exists.
+        """
+        asr_col = getattr(self, "asr_collection", None)
+        if asr_col is None and self.db is not None:
+            asr_col = self.db.get("asr")
+        if asr_col is None:
+            return None
+
+        or_filters = [
+            {
+                "video_id": vid,
+                "t_start": {"$lte": max_s + context_seconds},
+                "t_end": {"$gte": max(0.0, min_s - context_seconds)},
+            }
+            for vid, (min_s, max_s) in video_ranges.items()
+        ]
+        asr_query_filter = {"$or": or_filters} if len(or_filters) > 1 else or_filters[0]
+        asr_cursor = asr_col.find(
+            asr_query_filter,
+            {"_id": 1, "video_id": 1, "t_start": 1, "t_end": 1, "frame_start": 1, "frame_end": 1, "text": 1}
+        )
+        if hasattr(asr_cursor, "limit"):
+            asr_cursor = asr_cursor.limit(limit)
+        return list(asr_cursor)
+
     def get_traffic_detail(self, video_id: str, frame_id: int) -> Optional[dict[str, Any]]:
         """Lấy đầy đủ 1 dòng detection/segmentation (kể cả mảng 'detections' bbox) của 1 frame -
         dùng cho modal xem chi tiết bounding box trên frontend."""

@@ -48,9 +48,9 @@ def mock_all_encoders():
     mock_enc = MagicMock()
     mock_enc.encode_text.side_effect = lambda queries: np.ones((len(queries), 1024), dtype=np.float32)
 
-    with patch("app.infrastructure.embedding.encoders.get_encoder", return_value=mock_enc), \
-         patch("app.application.services.vector_search_service.get_encoder", return_value=mock_enc), \
-         patch("app.application.services.trake_alignment_service.get_encoder", return_value=mock_enc):
+    # Services obtain encoders through QueryEncodingPort (EncoderToolkit), which resolves
+    # this module-level function at call time, so one patch covers every service.
+    with patch("app.infrastructure.embedding.encoders.get_encoder", return_value=mock_enc):
         yield mock_enc
 
 

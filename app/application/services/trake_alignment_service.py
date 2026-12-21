@@ -16,14 +16,10 @@ from itertools import product
 from math import prod
 import numpy as np
 
-from app.infrastructure.qdrant.qdrant_vector_store import QdrantVectorStore
-from app.infrastructure.mongodb.mongo_repository import MongoMetadataRepository
+from app.domain.ports.embedding_port import QueryEncodingPort
+from app.domain.ports.metadata_repository_port import MetadataRepositoryPort
+from app.domain.ports.vector_store_port import VectorStorePort
 from app.domain.constants import DEFAULT_FPS
-from app.infrastructure.embedding.encoders import (
-    get_encoder,
-    translate_vi_to_en,
-    translate_events_batch,
-)
 
 logger = logging.getLogger(__name__)
 
@@ -203,11 +199,17 @@ class TRAKEAlignmentService:
     _DP_BOOST_THRESHOLD    = 0.3   # below this dp_score, text bonuses are not allowed to dominate
     _LOW_DP_DISCOUNT       = 0.5   # share of the additive bonus kept when dp_score is low
 
-    def __init__(self, qdrant_store: QdrantVectorStore, mongo_repo: MongoMetadataRepository):
+    def __init__(
+        self,
+        qdrant_store: VectorStorePort,
+        mongo_repo: MetadataRepositoryPort,
+        query_encoding: QueryEncodingPort,
+    ):
         self.qdrant_store = qdrant_store
         self.mongo_repo   = mongo_repo
+        self.query_encoding = query_encoding
         self.active_model = (os.getenv("ACTIVE_MODEL", "jina") or "jina").strip().lower()
-        self.encoder      = get_encoder(self.active_model)
+        self.encoder      = self.query_encoding.get_encoder(self.active_model)
 
     # ── Tầng 1: Gom video ứng viên (Video-level Weighted RRF + Candidate Quota) ─
     def _stage1_candidate_videos(
@@ -245,22 +247,10 @@ class TRAKEAlignmentService:
             ev_vec = ev_matrix[ev_idx].tolist()
             vids_in_ev: list[str] = []
 
-            if self.qdrant_store.client is not None:
-                try:
-                    groups_result = self.qdrant_store.client.query_points_groups(
-                        collection_name="aic2026_keyframes",
-                        query=ev_vec,
-                        using=target_vector_name,
-                        group_by="video_id",
-                        group_size=1,
-                        limit=per_event_k,
-                    )
-                    vids_in_ev = [
-                        str(grp.id) for grp in groups_result.groups
-                        if str(grp.id) not in excluded_set
-                    ]
-                except Exception as e:
-                    logger.debug("query_points_groups unavailable (%s), fallback to vector_search", e)
+            grouped_vids = self.qdrant_store.group_search_video_ids(
+                query_vector=ev_vec, using=target_vector_name, limit=per_event_k
+            )
+            vids_in_ev = [v for v in (grouped_vids or []) if v not in excluded_set]
 
             # Fallback: vector_search + Qdrant/MongoDB payload retrieval
             if not vids_in_ev:
@@ -286,22 +276,10 @@ class TRAKEAlignmentService:
         # 2. Ngữ cảnh toàn cục (Overall Context Anchor)
         if overall_vec is not None:
             vids_ov: list[str] = []
-            if self.qdrant_store.client is not None:
-                try:
-                    groups_result = self.qdrant_store.client.query_points_groups(
-                        collection_name="aic2026_keyframes",
-                        query=overall_vec.tolist(),
-                        using=target_vector_name,
-                        group_by="video_id",
-                        group_size=1,
-                        limit=per_event_k * 2,
-                    )
-                    vids_ov = [
-                        str(grp.id) for grp in groups_result.groups
-                        if str(grp.id) not in excluded_set
-                    ]
-                except Exception as e:
-                    logger.debug("query_points_groups for overall_vec unavailable (%s)", e)
+            grouped_vids_ov = self.qdrant_store.group_search_video_ids(
+                query_vector=overall_vec.tolist(), using=target_vector_name, limit=per_event_k * 2
+            )
+            vids_ov = [v for v in (grouped_vids_ov or []) if v not in excluded_set]
 
             if not vids_ov:
                 res_ov = self.qdrant_store.vector_search(
@@ -571,7 +549,7 @@ class TRAKEAlignmentService:
         if self.active_model == "jina":
             ev_matrix: np.ndarray = self.encoder.encode_text(raw_events_vi)
         else:
-            event_texts_en = translate_events_batch(raw_events_vi)
+            event_texts_en = self.query_encoding.translate_events_batch(raw_events_vi)
             ev_matrix: np.ndarray = self.encoder.encode_text(event_texts_en)
 
         # Tổng hợp ngữ cảnh toàn cục (Global Context Anchor — tương tự KIS) để gom video ứng viên chuẩn xác nhất
@@ -587,7 +565,7 @@ class TRAKEAlignmentService:
                 # Jina là mô hình đa ngôn ngữ gốc (multilingual) → encode trực tiếp siêu tốc 0.02s
                 overall_vec = self.encoder.encode_text([full_context_str])[0]
             else:
-                overall_en  = translate_vi_to_en(full_context_str)
+                overall_en  = self.query_encoding.translate_vi_to_en(full_context_str)
                 overall_enc = self.encoder.encode_text([overall_en])
                 overall_vec = overall_enc[0]
             logger.info("TRAKE Global Anchor tạo thành công: %r", full_context_str[:80])

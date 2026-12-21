@@ -6,6 +6,7 @@ from dependency_injector import containers, providers
 
 from app.infrastructure.qdrant.qdrant_vector_store import QdrantVectorStore
 from app.infrastructure.mongodb.mongo_repository import MongoMetadataRepository
+from app.infrastructure.embedding.encoders import EncoderToolkit
 from app.application.services.vector_search_service import VectorSearchService
 from app.application.services.ocr_search_service import OCRSearchService
 from app.application.services.asr_search_service import ASRSearchService
@@ -27,7 +28,11 @@ class Container(containers.DeclarativeContainer):
     qdrant_store = providers.Singleton(QdrantVectorStore, url=qdrant_url, api_key=qdrant_api_key)
     mongo_repo = providers.Singleton(MongoMetadataRepository, uri=mongodb_uri)
 
-    vector_search_service = providers.Singleton(VectorSearchService, qdrant_store=qdrant_store)
+    query_encoding = providers.Singleton(EncoderToolkit)
+
+    vector_search_service = providers.Singleton(
+        VectorSearchService, qdrant_store=qdrant_store, query_encoding=query_encoding
+    )
     ocr_search_service = providers.Singleton(OCRSearchService, mongo_repo=mongo_repo)
     asr_search_service = providers.Singleton(ASRSearchService, mongo_repo=mongo_repo)
     similar_search_service = providers.Singleton(SimilarSearchService, qdrant_store=qdrant_store, mongo_repo=mongo_repo)
@@ -50,4 +55,5 @@ class Container(containers.DeclarativeContainer):
         TRAKEAlignmentService,
         qdrant_store=qdrant_store,
         mongo_repo=mongo_repo,
+        query_encoding=query_encoding,
     )

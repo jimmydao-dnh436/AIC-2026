@@ -1,7 +1,7 @@
 import logging
 from typing import Optional, Any
-from app.infrastructure.mongodb.mongo_repository import MongoMetadataRepository
-from app.infrastructure.qdrant.qdrant_vector_store import QdrantVectorStore
+from app.domain.ports.metadata_repository_port import MetadataRepositoryPort
+from app.domain.ports.vector_store_port import VectorStorePort
 from app.application.services.vector_search_service import VectorSearchService
 from app.application.services.cross_temporal_service import resolve_cross_temporal_query, _validate_resolution
 from app.application.services.province_expansion_service import resolve_province_query, visual_variants, fuse_visual_variants, comparison_only_mention
@@ -17,13 +17,13 @@ class HybridSearchService:
 
     def __init__(
         self,
-        mongo_repo: MongoMetadataRepository,
-        qdrant_store: QdrantVectorStore,
-        vector_service: Optional[VectorSearchService] = None,
+        mongo_repo: MetadataRepositoryPort,
+        qdrant_store: VectorStorePort,  # noqa: ARG002 - kept for the container/call-site signature
+        vector_service: VectorSearchService,
     ):
         """Khởi tạo kho lưu trữ MongoDB và dịch vụ tìm kiếm vector Qdrant."""
         self.mongo_repo = mongo_repo
-        self.vector_service = vector_service or VectorSearchService(qdrant_store)
+        self.vector_service = vector_service
         self.last_resolution = None
 
     def search(

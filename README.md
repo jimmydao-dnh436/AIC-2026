@@ -2,156 +2,161 @@
 
 Hệ thống truy vấn và tìm kiếm video đa phương thức phục vụ cuộc thi **AI Challenge (AIC) 2026**.
 
-Hệ thống tích hợp **3 Mô hình AI Thị giác - Ngôn ngữ (BEiT-3, OpenCLIP PE-Core, Jina Embeddings)**, tìm kiếm vector độ trễ thấp trên **Qdrant Local** kết hợp tìm kiếm mờ (Fuzzy Search) chữ OCR và lời thoại ASR trên **MongoDB Atlas Cloud**.
+Hệ thống tích hợp **3 Mô hình AI Thị giác - Ngôn ngữ (Jina Embeddings v5, OpenCLIP PE-Core, Microsoft BEiT-3)**, tìm kiếm vector độ trễ thấp trên **Qdrant Vector Database** kết hợp tìm kiếm mờ toàn văn (Atlas Search / Fuzzy Full-Text Search) chữ OCR và lời thoại ASR trên **MongoDB Atlas Cloud**.
 
 ---
 
 ## 🌟 Tính Năng Nổi Bật
 
-- **🎯 Kiến trúc 1 Máy = 1 Model (Tối ưu RAM)**: Mỗi thành viên trong đội chạy 1 máy chuyên biệt cho 1 mô hình (`JINA`, `CLIP`, hoặc `BEiT-3`), giải phóng RAM và tìm kiếm tức thì trong `0.01 - 0.05s`.
-- **🔍 3 Bài toán AI Challenge 2026**:
-  1. **Textual KIS**: Tìm 1 khung hình duy nhất từ mô tả văn bản tự nhiên + Bổ trợ từ khóa OCR / ASR.
-  2. **Video Q&A**: Tự động suy luận câu trả lời và chỉ ra khung hình bằng chứng bằng Gemini LLM.
-  3. **TRAKE**: Căn chỉnh chuỗi 4 sự kiện tuần tự theo thời gian $\text{Time}(E_1) < \text{Time}(E_2) < \text{Time}(E_3) < \text{Time}(E_4)$.
-- **🌐 Giao diện Web Hiện Đại**: React + Vite, xem trước video tại mốc thời gian thực, hiển thị độ tương đồng thực tế (Cosine Similarity), copy mã nộp bài 1-click.
+- **🎯 Kiến trúc 1 Máy = 1 Model (Tối ưu RAM)**: Mỗi thành viên trong đội chạy 1 máy chuyên biệt cho 1 mô hình (`JINA`, `CLIP`, hoặc `BEiT-3`), giải phóng RAM và phản hồi tìm kiếm trong `< 0.05s`.
+- **💾 Lưu Cache Linh Hoạt Tùy Ý**: Tự do cấu hình lưu checkpoint model vào bất kỳ ổ đĩa nào (`D:\`, `E:\` hoặc để trống dùng mặc định hệ điều hành) để không bị đầy ổ C:.
+- **⚡ Luồng OCR / ASR Siêu Tốc (Single Roundtrip)**: Tích hợp MongoDB Atlas Search (`ocr_search` & `asr_search`) với Fuzzy typo matching, giảm 50% thời gian chờ mạng.
+- **🔍 3 Bài Toán AI Challenge 2026**:
+  1. **Textual KIS**: Tìm 1 khung hình chính xác từ mô tả tự nhiên + Bổ trợ ô nhập độc lập OCR / ASR + Hợp nhất RRF Multimodal Fusion.
+  2. **Video Q&A**: Truy xuất khung hình bằng chứng (Evidence Frames) + Timestamp $\pm 15$s lời thoại ASR để người dùng nhập đáp án và nộp chuẩn BTC.
+  3. **TRAKE**: Căn chỉnh chuỗi sự kiện tuần tự theo thời gian $\text{Time}(E_1) < \text{Time}(E_2) < \dots < \text{Time}(E_N)$ + Trích xuất toàn cảnh dải keyframes $[-15 \dots +15]$ + Scoped OCR/ASR boosting.
+- **🌐 Giao diện Web Hiện Đại**: React + Vite + Ant Design, xem video với đầy đủ Video ID, Frame ID, FPS, Timestamp và Quick Copy mã nộp.
 
 ---
 
-## 👥 HƯỚNG DẪN DÀNH CHO ĐỒNG ĐỘI (CHẠY TRÊN MÁY MỚI TRONG 3 PHÚT)
+## ⚙️ CẤU HÌNH BIẾN MÔI TRƯỜNG (`.env`)
 
-Đồng đội **KHÔNG CẦN CHẠY SCRIPT NẠP DỮ LIỆU** (vì dữ liệu 317,961 khung hình đã được nạp sẵn vào thư mục `qdrant_storage`). Hãy làm đúng 5 bước sau:
+Mỗi thành viên tạo file [`.env`](file:///d:/DNH/aic2026-mvp/.env) tại thư mục gốc (có thể copy từ [`.env.example`](file:///d:/DNH/aic2026-mvp/.env.example)) và tùy chỉnh:
 
-### 🔹 Bước 1: Tải Source Code & Dữ liệu Qdrant
-1. Tải/Clone thư mục dự án `aic2026-mvp` về máy.
-2. Nhận file `qdrant_storage.zip` từ máy trưởng nhóm (hoặc tải từ Google Drive của nhóm) và **giải nén vào đúng vị trí**:
-   👉 `aic2026-mvp/qdrant_storage/`
+```ini
+# =============================================================================
+# 1. CHỌN MÔ HÌNH CHẠY TRÊN MÁY NÀY (Mỗi máy chọn 1 trong 3):
+# =============================================================================
+# - "jina"  : Jina Embeddings v5 Omni Small (1024d) — Rất nhẹ (~600MB RAM), hỗ trợ Tiếng Việt trực tiếp.
+# - "clip"  : OpenCLIP PE-Core-bigG-14-448 (1280d)  — Rất mạnh về chi tiết thị giác.
+# - "beit3" : Microsoft BEiT-3 Large (1024d)        — Đa phương thức tổng quát.
+ACTIVE_MODEL=jina
 
-### 🔹 Bước 2: Cài Đặt Thư Viện Python & Frontend (Chỉ làm 1 lần)
-Mở PowerShell tại thư mục `aic2026-mvp`:
+# =============================================================================
+# 2. TÙY CHỈNH NƠI LƯU TRỌNG SỐ MODEL (Tùy chọn):
+# =============================================================================
+# - Nếu muốn lưu sang ổ khác để tránh đầy ổ C: (Ví dụ: D:\DNH\hf_cache hoặc E:\hf_cache)
+# - Nếu ĐỂ TRỐNG: Hệ thống tự động lưu vào thư mục mặc định của OS (C:\Users\<Username>\.cache\huggingface)
+HF_HOME=D:\DNH\hf_cache
+TRANSFORMERS_CACHE=D:\DNH\hf_cache
+TORCH_HOME=D:\DNH\torch_cache
+
+# =============================================================================
+# 3. CƠ SỞ DỮ LIỆU (DATABASE):
+# =============================================================================
+QDRANT_URL=http://localhost:6333
+MONGODB_URI=mongodb+srv://aic-2026:aic-2026-cluster@cluster0.u2liqid.mongodb.net/aic-2026?retryWrites=true&w=majority&appName=Cluster0
+MONGODB_DB=aic-2026
+
+# =============================================================================
+# 4. GOOGLE GEMINI API (Tùy chọn):
+# =============================================================================
+GEMINI_API_KEY=your_gemini_api_key_here
+GEMINI_MODEL=gemini-3.7-flash
+```
+
+---
+
+## 💻 BẢNG PHÂN BỔ 3 MÁY TRONG ĐỘI HÌNH
+
+| Thành viên | Cấu hình trong `.env` | Tên mô hình AI | Kích thước Vector | Dung lượng RAM khi chạy |
+| :--- | :--- | :--- | :--- | :--- |
+| **Máy 1 (Bạn An)** | `ACTIVE_MODEL=jina` | `jinaai/jina-embeddings-v5-omni-small` | 1024 chiều | **~600 MB** |
+| **Máy 2 (Bạn Bình)** | `ACTIVE_MODEL=clip` | `hf-hub:timm/PE-Core-bigG-14-448` | 1280 chiều | **~1.5 GB** |
+| **Máy 3 (Bạn Cường)** | `ACTIVE_MODEL=beit3` | `weights/beit3_large_itc_patch16_224.pth` | 1024 chiều | **~1.8 GB** |
+
+---
+
+## 🚀 HƯỚNG DẪN KHỞI CHẠY HỆ THỐNG ĐẦY ĐỦ TỪ A - Z (2 TERMINAL)
+
+### 📦 Bước 1: Cài đặt thư viện (Chỉ cần làm 1 lần đầu)
+Mở PowerShell tại thư mục dự án `D:\DNH\aic2026-mvp`:
 ```powershell
-# Cài đặt thư viện Backend
 pip install -r requirements.txt
-pip install open_clip_torch torchscale peft deep-translator
-
-# Cài đặt thư viện Frontend
 cd frontend
 npm install
 cd ..
 ```
 
-### 🔹 Bước 3: Cấu Hình File `.env` Cho Máy Của Bạn
-Mở file `.env` tại thư mục gốc `aic2026-mvp/.env`:
-1. Dán **Gemini API Key** của bạn:
-   ```ini
-   GEMINI_API_KEY=AIzaSy...
-   ```
-2. Chọn **Mô hình Active** cho máy bạn (Mỗi người chạy 1 model khác nhau):
-   - **Máy bạn chạy Jina:** `ACTIVE_MODEL=jina`
-   - **Máy bạn chạy CLIP:** `ACTIVE_MODEL=clip`
-   - **Máy bạn chạy BEiT-3:** `ACTIVE_MODEL=beit3`
+---
 
-### 🔹 Bước 4: Khởi Động Docker Qdrant
+### 🗄️ Bước 2: Bật Database Vector Qdrant
 ```powershell
-docker compose up -d
+docker compose up -d qdrant
 ```
-*(Chỉ khởi động duy nhất Qdrant Local trên cổng 6333, MongoDB chạy trên Cloud).*
-
-### 🔹 Bước 5: Khởi Chạy Ứng Dụng
-Mở **2 cửa sổ Terminal**:
-- **Terminal 1 (Backend):**
-  ```powershell
-  python -m uvicorn app.main:app --host 0.0.0.0 --port 8000
-  ```
-- **Terminal 2 (Frontend):**
-  ```powershell
-  cd frontend
-  npm run dev
-  ```
-👉 Mở trình duyệt tại: **http://localhost:3000** để bắt đầu thi đấu!
+*(Database Qdrant sẽ chạy ngầm và tải 300.000 keyframes vectors từ thư mục `qdrant_storage`)*.
 
 ---
 
-## 💻 Phân Bổ 3 Máy Cho 3 Thành Viên Trong Đội
-
-| Thành viên | Cấu hình trong `.env` | Checkpoint mô hình sử dụng | Kích thước Vector | RAM khuyến nghị |
-| :--- | :--- | :--- | :--- | :--- |
-| **Máy 1 (Jina AI)** | `ACTIVE_MODEL=jina` | `jinaai/jina-embeddings-v5-omni-small` | 1024d | ~4 GB |
-| **Máy 2 (OpenCLIP)** | `ACTIVE_MODEL=clip` | `hf-hub:timm/PE-Core-bigG-14-448` | 1280d | ~10 GB |
-| **Máy 3 (BEiT-3)** | `ACTIVE_MODEL=beit3` | `weights/beit3_large_itc_patch16_224.pth` | 1024d | ~6 GB |
+### ⚙️ Bước 3: Bật Server Backend FastAPI (Cửa sổ Terminal 1)
+Mở cửa sổ **Terminal 1** tại thư mục dự án:
+```powershell
+python -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+```
+- Khi khởi động thành công, Backend sẽ hiển thị:
+  `✅ Nạp Jina AI Encoder thành công!`
+  `Uvicorn running on http://0.0.0.0:8000`
+- Swagger API Docs: [http://localhost:8000/docs](http://localhost:8000/docs)
 
 ---
 
-## 📁 Cấu Trúc Dự Án
+### 🌐 Bước 4: Bật Giao Diện Web React Frontend (Cửa sổ Terminal 2)
+Mở cửa sổ **Terminal 2** tại thư mục dự án:
+```powershell
+cd frontend
+npm run dev
+```
+👉 Mở trình duyệt Web (Chrome, Edge) và truy cập:
+**[http://localhost:3000](http://localhost:3000)** (hoặc link cổng hiển thị trên Terminal 2).
 
-```text
-aic2026-mvp/
-├── app/                             # BACKEND (FastAPI - Clean Architecture)
-│   ├── domain/                      # Entities, Enums (TaskType), Ports
-│   ├── application/                 # Services (Vector, Hybrid, QA, TRAKE, OCR, ASR)
-│   ├── infrastructure/
-│   │   ├── qdrant/                  # Qdrant Vector Store (3 Named Vectors: jina, clip, beit3)
-│   │   ├── mongodb/                 # MongoDB Atlas Cloud Repository (OCR + ASR)
-│   │   └── embedding/               # Encoders (Jina v5, OpenCLIP PE-Core, BEiT-3)
-│   ├── handler/                     # API Routers (/search, /qa/answer, /trake/align...)
-│   ├── container.py                 # Dependency Injection Container
-│   └── engine.py                    # FastAPI App & Lifespan Model Warmup
-│
-├── frontend/                        # FRONTEND (React + Vite + Ant Design)
-│   ├── src/
-│   │   ├── Jobs.jsx                 # Giao diện chính điều khiển 3 bài toán
-│   │   ├── api.js                   # Client kết nối Backend & Server chấm thi
-│   │   ├── YoutubePlayer.jsx        # Player phát video theo giây chính xác
-│   │   ├── AnsboxKIS.jsx            # Modal nộp bài KIS
-│   │   ├── AnsboxQA.jsx             # Modal nộp bài Video Q&A
-│   │   └── AnsboxTRAKE.jsx          # Modal nộp bài TRAKE
-│   └── package.json
-│
-├── qdrant_storage/                  # Thư mục lưu trữ 5.3 GB dữ liệu 317,961 vector của Qdrant
-├── docker-compose.yml               # Cấu hình Docker Local Qdrant
-├── .env                             # File cấu hình biến môi trường & Active Model
-└── requirements.txt                 # Danh sách thư viện Python
+---
+
+## 🎮 HƯỚNG DẪN SỬ DỤNG 3 TÍNH NĂNG CHÍNH TRÊN WEB
+
+### 🔍 1. Tab KIS (Tìm kiếm khung hình đơn)
+1. Gõ mô tả bối cảnh / hành động vào ô tìm kiếm chính (ví dụ: *"tai nạn giao thông xe ô tô"*).
+2. *(Tùy chọn)*: Gõ thêm chữ trên màn hình vào ô **OCR** hoặc lời thoại vào ô **ASR** để lọc kết quả.
+3. Bấm **Search (🔍)** hoặc nhấn **Enter**.
+4. Bấm vào bất kỳ khung hình nào để xem video và bấm nút **Copy KIS Code**.
+
+### ❓ 2. Tab QA (Hỏi đáp video)
+1. Nhập câu hỏi vào ô câu hỏi đề bài.
+2. Bấm **Search Evidence (Tìm bằng chứng)**: Hệ thống sẽ tìm khung hình bằng chứng và hiển thị kèm **lời thoại ASR trước và sau $\pm 15$ giây**.
+3. Nhập câu trả lời ngắn vào ô **Answer** $\rightarrow$ Bấm **Copy QA Code** chuẩn BTC: `QA-<answer>-<video_id>-<timestamp_ms>`.
+
+### ⏱️ 3. Tab TRAKE (Chuỗi sự kiện tuần tự)
+1. Nhập các sự kiện theo thứ tự: `E1`, `E2`, `E3`, `E4`...
+2. Bấm **Align Events (Căn chỉnh)**: Hệ thống tự động tìm video phù hợp nhất, sắp xếp các frame theo thứ tự thời gian $T(E_1) < T(E_2) < T(E_3)$ và mở rộng timeline $[-15 \dots +15]$ frames để xem toàn cảnh.
+3. Bấm **Copy TRAKE Code** để nộp bài.
+
+---
+
+## 🔍 TẠO ATLAS SEARCH INDEX TRÊN MONGODB (TÙY CHỌN NÂNG CAO)
+
+Để kích hoạt tính năng tìm kiếm mờ siêu tốc ($< 10\text{ms}$) và tự sửa lỗi gõ sai chính tả:
+
+Chỉ cần chạy **1 lệnh duy nhất**:
+```powershell
+python scripts/create_search_indexes.py
 ```
 
----
-
-## 🧪 Hướng Dẫn Sử Dụng 3 Bài Toán AI Challenge
-
-### 1. Bài toán Textual KIS (Khung hình đơn lẻ)
-1. Chọn tab **`1. Textual KIS`**.
-2. Nhập mô tả sự kiện (Ví dụ: *"Tìm video về một chiếc xe ô tô màu đỏ chạy trên đường phố"*).
-3. *(Tùy chọn)* Bấm **`Them thong tin bo tro`** để lọc thêm chữ OCR hoặc lời thoại ASR nếu cần.
-4. Bấm **`TIM KIEM`** $\rightarrow$ Xem kết quả xếp hạng kèm video tại mốc thời gian thực.
-5. Bấm nút **`Copy`** hoặc **`Nop KIS`** để nộp bài.
-
-### 2. Bài toán Video Q&A (Hỏi - Đáp Video)
-1. Chọn tab **`2. Q&A`**.
-2. Nhập câu hỏi tự nhiên (Ví dụ: *"có bao nhiêu người chết và bị thương trong vụ tai nạn có nhiều xe?"*).
-3. Bấm **`TRA LOI & TIM KIEM`**:
-   - Hệ thống tự động phân tích đa phương thức (Vector + OCR + ASR).
-   - Gemini LLM trích xuất câu trả lời ngắn gọn nhất.
-   - Hiển thị khung hình bằng chứng và sinh mã nộp: `QA-<answer>-<video_id>-<timestamp_ms>`.
-
-### 3. Bài toán TRAKE (Căn chỉnh chuỗi sự kiện tuần tự)
-1. Chọn tab **`3. TRAKE`**.
-2. Nhập chuỗi 4 sự kiện cách nhau bởi dấu `#` (Ví dụ: *"Người phụ nữ vào sảnh # Ngồi nói chuyện # Nhận tài liệu # Đứng dậy rời đi"*).
-3. Bấm **`CAN CHINH & TIM KIEM`**:
-   - Tự động khóa đúng 1 Video duy nhất.
-   - Căn chỉnh 4 khung hình tăng dần về thời gian: $\text{Time}(E_1) < \text{Time}(E_2) < \text{Time}(E_3) < \text{Time}(E_4)$.
-   - Sinh mã nộp bài: `TR-<video_id>-<f1>,<f2>,<f3>,<f4>`.
+Hoặc tạo thủ công trên [MongoDB Atlas Console](https://cloud.mongodb.com) $\rightarrow$ **Atlas Search** $\rightarrow$ **Create Index**:
+- **Index 1 (`ocr_search`)** trên collection `ocr` (trường `ocr_text`):
+  ```json
+  { "mappings": { "dynamic": false, "fields": { "ocr_text": { "type": "string" } } } }
+  ```
+- **Index 2 (`asr_search`)** trên collection `asr` (trường `text`):
+  ```json
+  { "mappings": { "dynamic": false, "fields": { "text": { "type": "string" } } } }
+  ```
 
 ---
 
-## 📡 Bảng API Endpoints Chính
+## 🌐 CHIA SẺ LINK CHO ĐỒNG ĐỘI (CLOUDFLARE TUNNEL)
 
-| Method | Endpoint | Mô tả |
-| :--- | :--- | :--- |
-| `GET` | `/api/health` | Kiểm tra trạng thái Backend và Model Active |
-| `GET` | `/api/videos` | Danh sách toàn bộ `video_id` trong cơ sở dữ liệu |
-| `POST` | `/api/search` | Tìm kiếm Vector + Hybrid (OCR / ASR) cho KIS |
-| `POST` | `/api/qa/answer` | Hỏi đáp Video Q&A với Gemini VQA |
-| `POST` | `/api/trake/align` | Căn chỉnh chuỗi sự kiện TRAKE |
-| `POST` | `/api/v2/submit/{team_id}` | Nộp bài trực tiếp lên Evaluation Server của BTC |
+Khi 1 máy trong nhóm làm Server và muốn chia sẻ link web cho cả đội cùng nộp bài trên laptop/điện thoại:
 
----
-
-## 🎯 Chúc Đội Thi Đạt Thành Tích Xuất Sắc Tại AI Challenge 2026! 🚀
+```powershell
+.\cloudflared.exe tunnel --url http://localhost:3000
+```
+👉 Copy đường link `https://xxx.trycloudflare.com` gửi cho các thành viên trong nhóm để cùng truy cập!

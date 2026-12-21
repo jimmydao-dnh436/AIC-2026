@@ -1,5 +1,8 @@
-import uvicorn
+import os
+from dotenv import load_dotenv
+load_dotenv()
 
+import uvicorn
 from app.engine import create_app
 
 app = create_app()

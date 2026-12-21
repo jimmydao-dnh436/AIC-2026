@@ -22,13 +22,14 @@ wheels/
 *.egg
 
 # Virtual Environment
+.env
 .venv/
 venv/
 ENV/
 
 # Database storage & Cache
 qdrant_storage/
-mongo_storage/
+mongodb_data/
 .pytest_cache/
 .coverage
 htmlcov/
@@ -48,3 +49,12 @@ frontend/build/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Model weights & Large binary files (>100MB)
+weights/
+*.pth
+*.pt
+*.bin
+*.onnx
+
+scripts/

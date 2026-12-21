@@ -19,18 +19,12 @@ class ASRSearchService:
         k: int = 100,
         **kwargs: Any,
     ) -> list[dict[str, Any]]:
-        """Thực hiện tìm kiếm lời thoại trên metadata MongoDB."""
+        """Thực hiện tìm kiếm lời thoại và ánh xạ sang keyframes trực tiếp."""
         if not asr_query or not asr_query.strip():
             return []
 
-        fuzzy_indices = self.mongo_repo.fuzzy_search(
-            asr_text=asr_query.strip(),
+        return self.mongo_repo.search_asr(
+            query=asr_query.strip(),
+            limit=k,
             video_id=video_id,
-            k=k,
         )
-
-        if not fuzzy_indices:
-            return []
-
-        return self.mongo_repo.get_by_indices(fuzzy_indices[:k])
-

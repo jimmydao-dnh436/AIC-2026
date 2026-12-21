@@ -17,6 +17,11 @@ class RerankingService:
         if not docs:
             return []
 
+        # Hybrid results already encode query-specific evidence (paper Eq. 8).
+        # Generic bonuses for any text/object would override that ranking.
+        if all("fusion_score" in doc for doc in docs):
+            return sorted(docs, key=lambda d: -d["fusion_score"])
+
         if task_type == TaskType.KIS:
             return self._rerank_kis(docs)
         elif task_type == TaskType.QA:

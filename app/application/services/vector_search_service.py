@@ -2,6 +2,8 @@ import os
 import logging
 from typing import Optional
 import numpy as np
+from collections import OrderedDict
+from threading import RLock
 
 from app.infrastructure.qdrant.qdrant_vector_store import QdrantVectorStore
 from app.infrastructure.embedding.encoders import (
@@ -21,11 +23,13 @@ class VectorSearchService:
         # Đọc cấu hình model cho máy này từ biến môi trường ACTIVE_MODEL (mặc định: jina)
         self.active_model = (os.getenv("ACTIVE_MODEL", "jina") or "jina").strip().lower()
         logger.info("=================================================================")
-        logger.info("🎯 KHỞI TẠO SINGLE-MODEL RETRIEVAL: MODEL ACTIVE = [%s]", self.active_model.upper())
+        logger.info("[INIT] KHOI TAO SINGLE-MODEL RETRIEVAL: MODEL ACTIVE = [%s]", self.active_model.upper())
         logger.info("=================================================================")
 
         self.encoder = get_encoder(self.active_model)
-        logger.info("✅ Đã nạp thành công Encoder [%s] duy nhất cho máy này!", self.active_model.upper())
+        self._query_cache = OrderedDict()
+        self._query_cache_lock = RLock()
+        logger.info("[OK] Da nap thanh cong Encoder [%s] duy nhat cho may nay!", self.active_model.upper())
 
     def search(
         self,
@@ -46,7 +50,7 @@ class VectorSearchService:
             queries = augment_query(text_query, num=5)
 
         # Luôn sử dụng encoder duy nhất đang chạy trên máy này
-        embeddings = self.encoder.encode_text(queries)
+        embeddings = self._encode_queries(queries)
         if len(embeddings) == 0:
             return []
 
@@ -65,6 +69,31 @@ class VectorSearchService:
             return all_results[0]
         else:
             return _topk_fusion(all_results, k=k)
+
+    def _encode_queries(self, queries):
+        """Bounded in-memory embedding cache; database results are never cached.
+
+        Filter changes and repeat searches reuse model work but still query live data.
+        Encoder identity prevents reuse after swapping a checkpoint in this process.
+        """
+        keys = [(id(self.encoder), text) for text in queries]
+        with self._query_cache_lock:
+            cached = {key: self._query_cache[key] for key in keys if key in self._query_cache}
+            for key in cached:
+                self._query_cache.move_to_end(key)
+        missing = list(dict.fromkeys(key for key in keys if key not in cached))
+        if missing:
+            encoded = self.encoder.encode_text([text for _, text in missing])
+            if len(encoded) != len(missing):
+                raise ValueError('Encoder returned an unexpected number of query vectors')
+            with self._query_cache_lock:
+                for key, vec in zip(missing, encoded):
+                    cached[key] = np.asarray(vec, dtype=np.float32).copy()
+                    self._query_cache[key] = cached[key]
+                    self._query_cache.move_to_end(key)
+                while len(self._query_cache) > 128:
+                    self._query_cache.popitem(last=False)
+        return np.asarray([cached[key] for key in keys], dtype=np.float32)
 
 
 def _topk_fusion(all_results: list[list[tuple[int, float]]], k: int = 100) -> list[tuple[int, float]]:

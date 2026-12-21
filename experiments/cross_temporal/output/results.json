@@ -1,0 +1,1491 @@
+{
+  "mode": "offline_existing_code_plus_labeled_synthetic_fusion",
+  "frames": 26565,
+  "videos": 29,
+  "asr_segments": 1693,
+  "frames_with_ocr": 25648,
+  "sha256": {
+    "D:\\AIC-2026-main\\experiments\\cross_temporal\\query_set.md": "4a09e2fb61fab77f48b7937505dfc6f4e41082c4288c906b54da4453b5dcba23",
+    "D:\\AIC-2026-main\\data\\local_cache\\frames.json": "5e4d22c56e65f0e8ac0eda2778423c0117e1f4852ccfad3472b0b8a2b5df131d",
+    "D:\\AIC-2026-main\\data\\local_cache\\asr.json": "45c208b326507da3c8e7cb20cfa1f79c5d5799dc46ce98ab74dddb6d0a6e8aaf",
+    "D:\\AIC-2026-main\\app\\application\\services\\hybrid_search_service.py": "ef8196bf33c22949336a85777cfdc368d0969af97f9c92e633bd3dbbddaef245",
+    "D:\\AIC-2026-main\\app\\infrastructure\\mongodb\\mongo_repository.py": "ae58f7cdbbd7c4cd285db2a8c2ff68a9934f66838061d0fe5fc7da1e6c9a29d0"
+  },
+  "real_retrieval_metrics": null,
+  "metrics_reason": "No verified external corpus or temporal ground truth",
+  "queries": [
+    {
+      "query_id": "Q01",
+      "title": "Làng gốm Chăm: Ninh Thuận cũ → Khánh Hòa hiện nay",
+      "query": "Tìm phóng sự quay các nghệ nhân Chăm tại một làng gốm ở phía nam tỉnh Khánh Hòa hiện nay, cảnh người thợ tạo hình bình và nồi đất bằng tay, xoay quanh khối đất rồi nung gốm ngoài trời.",
+      "candidate_title": "V - Việt Nam: Gốm Bàu Trúc - Ninh Thuận — VTV",
+      "candidate_url": "https://vtv.vn/video/v-viet-nam-gom-bau-truc-ninh-thuan-681534.htm",
+      "lexical": {
+        "current": {
+          "term": "Khánh Hòa",
+          "code_ocr_frames": 126,
+          "code_asr_frames": 0,
+          "raw_asr_segments": 8,
+          "raw_asr_videos": 4,
+          "topic_cooccurrence_segments": 0,
+          "examples": [
+            {
+              "video_id": "L21_V013",
+              "t_start": 247.0,
+              "t_end": 267.0,
+              "frame_id": 7423,
+              "idx": 9992,
+              "video_url": "https://youtube.com/watch?v=uBi2IfecQ1U",
+              "topic_hits": [],
+              "text": "cá từ một trăm lên một trăm năm mươi héc ta trong khi đánh bắt trên vùng biển bình thuận一艘渔船捕获了一百到一百五十公顷的鱼，而在平顺海域，来自 Khánh Hòa的一艘渔船捕获了一条罕见的红海鱼。这是野生捕捞的鱼，因此含有丰富的营养，肉质鲜美、有嚼劲且柔软，深受市场欢迎。",
+              "evidence": "raw_ASR_cache_unverified_audio"
+            },
+            {
+              "video_id": "L21_V017",
+              "t_start": 361.0,
+              "t_end": 381.0,
+              "frame_id": 9053,
+              "idx": 14131,
+              "video_url": "https://youtube.com/watch?v=LT--fELSd9s",
+              "topic_hits": [],
+              "text": "xóm có quan hệ bức chính với vợ mình xuống tày sát hại nạn nhân ô tô 7 chỗ tông trực diện xe ben tài xế bị hất tung ra ngoài tử vong tại chỗ thưa quý vị sau hai ngày xét xử sáng qua tòa án nhân dân tỉnh khánh hòa.",
+              "evidence": "raw_ASR_cache_unverified_audio"
+            },
+            {
+              "video_id": "L21_V017",
+              "t_start": 380.0,
+              "t_end": 400.0,
+              "frame_id": 9642,
+              "idx": 14152,
+              "video_url": "https://youtube.com/watch?v=LT--fELSd9s",
+              "topic_hits": [],
+              "text": "nhân dân tỉnh khánh hòa đã tiên phạt nguyễn hữu trường tám năm sáu tháng tù về tội nhận hối lộ và bảy năm tù về tội giả mạo trong công tác bị cáo nguyễn văn phiêu bảy năm tù về tội nhận hối lộ đây là hai bị cáo trong vụ án nhận hối lộ tại trường tâm đăng kiểm khánh hòa hội đồng xét xử cho rằng trong thời gian giữ cương vị phó giám đốc.",
+              "evidence": "raw_ASR_cache_unverified_audio"
+            }
+          ]
+        },
+        "historical": {
+          "term": "Ninh Thuận",
+          "code_ocr_frames": 60,
+          "code_asr_frames": 0,
+          "raw_asr_segments": 10,
+          "raw_asr_videos": 5,
+          "topic_cooccurrence_segments": 0,
+          "examples": [
+            {
+              "video_id": "L21_V008",
+              "t_start": 361.0,
+              "t_end": 381.0,
+              "frame_id": 9205,
+              "idx": 5440,
+              "video_url": "https://youtube.com/watch?v=VfiS267Cq8Q",
+              "topic_hits": [],
+              "text": "núi chúa thuộc khu dự trữ sinh quyển thế giới núi chúa tỉnh ninh thuận là một trong những điểm đến hấp dẫn của việt nam không chỉ bởi vẻ đẹp hoang sơ mà còn bởi sự đa dạng sinh học phong phú đặc biệt là quần thể rùa biển quý hiếm và việc bảo tồn rùa biển tại đây đang được triển khai một cách khoa học và bài bản tham gia chương trình ẵm rùa con ra biển lớn.",
+              "evidence": "raw_ASR_cache_unverified_audio"
+            },
+            {
+              "video_id": "L21_V008",
+              "t_start": 646.0,
+              "t_end": 666.0,
+              "frame_id": 16271,
+              "idx": 5665,
+              "video_url": "https://youtube.com/watch?v=VfiS267Cq8Q",
+              "topic_hits": [],
+              "text": "chiều qua đồn biên phòng cửa khẩu cảng cà ná huyện thuận nam tỉnh ninh thuận cho biết 9 ngư dân trên một tàu cá gặp nạn trên biển đã được đưa vào bờ an toàn vào khoảng 10 giờ ngày 7/8 tàu cá hành nghề pha sút do ông huỳnh ngọc hoàng làm thuyền trưởng đang từ bà rịa vũng tàu diệt cảng cà ná khi đến dùng biển tuyên.",
+              "evidence": "raw_ASR_cache_unverified_audio"
+            },
+            {
+              "video_id": "L21_V019",
+              "t_start": 1045.0,
+              "t_end": 1065.0,
+              "frame_id": 31755,
+              "idx": 16432,
+              "video_url": "https://youtube.com/watch?v=vipckUPsGpg",
+              "topic_hits": [],
+              "text": "ngày 18/8 bộ tư lệnh vùng cảnh sát biển 3 cho biết đơn vị vừa kịp thời hỗ trợ và cứu sống một ngư dân bị hôn mê ngạt thở khi đang làm việc trong hầm cá trên giàn ngày 17/8 giàn cá mang số hiệu NT912K5 đang cập vào cảng bến đầm tỉnh Bà Rịa Vũng Tàu có ngư dân Nguyễn Quang năm mươi ba tuổi tỉnh Ninh Thuận trong tình.",
+              "evidence": "raw_ASR_cache_unverified_audio"
+            }
+          ]
+        }
+      },
+      "candidate_in_cache_by_url": null,
+      "ground_truth_verified": false
+    },
+    {
+      "query_id": "Q02",
+      "title": "Dự án điện hạt nhân: Ninh Thuận cũ → Khánh Hòa hiện nay",
+      "query": "Tìm phóng sự thời sự về công tác chuẩn bị xây dựng nhà máy điện hạt nhân tại khu vực duyên hải phía nam tỉnh Khánh Hòa hiện nay, tập trung vào địa điểm dự kiến xây dựng và hoạt động khảo sát, quy hoạch.",
+      "candidate_title": "Phóng sự: Ninh Thuận sẵn sàng xây dựng nhà máy điện hạt nhân — VTV",
+      "candidate_url": "https://vtv.vn/video/phong-su-ninh-thuan-san-sang-xay-dung-nha-may-dien-hat-nhan-726813.htm",
+      "lexical": {
+        "current": {
+          "term": "Khánh Hòa",
+          "code_ocr_frames": 126,
+          "code_asr_frames": 0,
+          "raw_asr_segments": 8,
+          "raw_asr_videos": 4,
+          "topic_cooccurrence_segments": 0,
+          "examples": [
+            {
+              "video_id": "L21_V013",
+              "t_start": 247.0,
+              "t_end": 267.0,
+              "frame_id": 7423,
+              "idx": 9992,
+              "video_url": "https://youtube.com/watch?v=uBi2IfecQ1U",
+              "topic_hits": [],
+              "text": "cá từ một trăm lên một trăm năm mươi héc ta trong khi đánh bắt trên vùng biển bình thuận一艘渔船捕获了一百到一百五十公顷的鱼，而在平顺海域，来自 Khánh Hòa的一艘渔船捕获了一条罕见的红海鱼。这是野生捕捞的鱼，因此含有丰富的营养，肉质鲜美、有嚼劲且柔软，深受市场欢迎。",
+              "evidence": "raw_ASR_cache_unverified_audio"
+            },
+            {
+              "video_id": "L21_V017",
+              "t_start": 361.0,
+              "t_end": 381.0,
+              "frame_id": 9053,
+              "idx": 14131,
+              "video_url": "https://youtube.com/watch?v=LT--fELSd9s",
+              "topic_hits": [],
+              "text": "xóm có quan hệ bức chính với vợ mình xuống tày sát hại nạn nhân ô tô 7 chỗ tông trực diện xe ben tài xế bị hất tung ra ngoài tử vong tại chỗ thưa quý vị sau hai ngày xét xử sáng qua tòa án nhân dân tỉnh khánh hòa.",
+              "evidence": "raw_ASR_cache_unverified_audio"
+            },
+            {
+              "video_id": "L21_V017",
+              "t_start": 380.0,
+              "t_end": 400.0,
+              "frame_id": 9642,
+              "idx": 14152,
+              "video_url": "https://youtube.com/watch?v=LT--fELSd9s",
+              "topic_hits": [],
+              "text": "nhân dân tỉnh khánh hòa đã tiên phạt nguyễn hữu trường tám năm sáu tháng tù về tội nhận hối lộ và bảy năm tù về tội giả mạo trong công tác bị cáo nguyễn văn phiêu bảy năm tù về tội nhận hối lộ đây là hai bị cáo trong vụ án nhận hối lộ tại trường tâm đăng kiểm khánh hòa hội đồng xét xử cho rằng trong thời gian giữ cương vị phó giám đốc.",
+              "evidence": "raw_ASR_cache_unverified_audio"
+            }
+          ]
+        },
+        "historical": {
+          "term": "Ninh Thuận",
+          "code_ocr_frames": 60,
+          "code_asr_frames": 0,
+          "raw_asr_segments": 10,
+          "raw_asr_videos": 5,
+          "topic_cooccurrence_segments": 0,
+          "examples": [
+            {
+              "video_id": "L21_V008",
+              "t_start": 361.0,
+              "t_end": 381.0,
+              "frame_id": 9205,
+              "idx": 5440,
+              "video_url": "https://youtube.com/watch?v=VfiS267Cq8Q",
+              "topic_hits": [],
+              "text": "núi chúa thuộc khu dự trữ sinh quyển thế giới núi chúa tỉnh ninh thuận là một trong những điểm đến hấp dẫn của việt nam không chỉ bởi vẻ đẹp hoang sơ mà còn bởi sự đa dạng sinh học phong phú đặc biệt là quần thể rùa biển quý hiếm và việc bảo tồn rùa biển tại đây đang được triển khai một cách khoa học và bài bản tham gia chương trình ẵm rùa con ra biển lớn.",
+              "evidence": "raw_ASR_cache_unverified_audio"
+            },
+            {
+              "video_id": "L21_V008",
+              "t_start": 646.0,
+              "t_end": 666.0,
+              "frame_id": 16271,
+              "idx": 5665,
+              "video_url": "https://youtube.com/watch?v=VfiS267Cq8Q",
+              "topic_hits": [],
+              "text": "chiều qua đồn biên phòng cửa khẩu cảng cà ná huyện thuận nam tỉnh ninh thuận cho biết 9 ngư dân trên một tàu cá gặp nạn trên biển đã được đưa vào bờ an toàn vào khoảng 10 giờ ngày 7/8 tàu cá hành nghề pha sút do ông huỳnh ngọc hoàng làm thuyền trưởng đang từ bà rịa vũng tàu diệt cảng cà ná khi đến dùng biển tuyên.",
+              "evidence": "raw_ASR_cache_unverified_audio"
+            },
+            {
+              "video_id": "L21_V019",
+              "t_start": 1045.0,
+              "t_end": 1065.0,
+              "frame_id": 31755,
+              "idx": 16432,
+              "video_url": "https://youtube.com/watch?v=vipckUPsGpg",
+              "topic_hits": [],
+              "text": "ngày 18/8 bộ tư lệnh vùng cảnh sát biển 3 cho biết đơn vị vừa kịp thời hỗ trợ và cứu sống một ngư dân bị hôn mê ngạt thở khi đang làm việc trong hầm cá trên giàn ngày 17/8 giàn cá mang số hiệu NT912K5 đang cập vào cảng bến đầm tỉnh Bà Rịa Vũng Tàu có ngư dân Nguyễn Quang năm mươi ba tuổi tỉnh Ninh Thuận trong tình.",
+              "evidence": "raw_ASR_cache_unverified_audio"
+            }
+          ]
+        }
+      },
+      "candidate_in_cache_by_url": null,
+      "ground_truth_verified": false
+    },
+    {
+      "query_id": "Q03",
+      "title": "Gành Đá Đĩa: Phú Yên cũ → Đắk Lắk hiện nay",
+      "query": "Tìm vlog đi dọc bờ biển có các khối đá bazan nhiều cạnh xếp sát nhau như tổ ong, người dẫn ghé một điểm bán hải sản và trải nghiệm bắt hoặc mua ghẹ gần thắng cảnh ven biển thuộc tỉnh Đắk Lắk hiện nay.",
+      "candidate_title": "Lần Đầu Minh Gặp Ghẹ Khủng 1 Càng | Độc Đáo Kỳ Quan Gành Đá Đĩa Phú Yên — YouTube",
+      "candidate_url": "https://www.youtube.com/watch?v=RJwZFXOnMko",
+      "lexical": {
+        "current": {
+          "term": "Đắk Lắk",
+          "code_ocr_frames": 254,
+          "code_asr_frames": 0,
+          "raw_asr_segments": 2,
+          "raw_asr_videos": 2,
+          "topic_cooccurrence_segments": 0,
+          "examples": [
+            {
+              "video_id": "L21_V011",
+              "t_start": 95.0,
+              "t_end": 115.0,
+              "frame_id": 2381,
+              "idx": 8177,
+              "video_url": "https://youtube.com/watch?v=uQuY24hJrqQ",
+              "topic_hits": [],
+              "text": "sốt xuất huyết từ đầu năm đến tuần đầu tháng 8 là hơn 5.100 ca hiện chỉ mới có bệnh sởi có vắc xin phòng ngừa còn bệnh tay chân miệng và bệnh sốt xuất huyết chưa có vắc xin phòng ngừa hơn một tháng qua dịch sốt xuất huyết tại đắk lắk cũng đã gia tăng rất nhanh với nhiều ổ dịch điểm nóng các bệnh viện đã ghi.",
+              "evidence": "raw_ASR_cache_unverified_audio"
+            },
+            {
+              "video_id": "L21_V021",
+              "t_start": 76.0,
+              "t_end": 96.0,
+              "frame_id": 2406,
+              "idx": 16508,
+              "video_url": "https://youtube.com/watch?v=hTTaBTWWipY",
+              "topic_hits": [],
+              "text": "một chủ dừa sầu riêng ở quận 6 cho biết giá sầu riêng hiện nay giảm sâu là do các tỉnh tây nguyên vào mùa thu hoạch rộ sầu riêng nhiều nhất là tỉnh đắk lắk chiếm khoảng 33.000 ha nguồn cung quá lớn dẫn đến giá bán sầu riêng sụt giảm tổng cục thuế vừa có văn bản yêu cầu cơ quan thuế địa phương rà soát thống kê toàn bộ các",
+              "evidence": "raw_ASR_cache_unverified_audio"
+            }
+          ]
+        },
+        "historical": {
+          "term": "Phú Yên",
+          "code_ocr_frames": 56,
+          "code_asr_frames": 0,
+          "raw_asr_segments": 2,
+          "raw_asr_videos": 2,
+          "topic_cooccurrence_segments": 0,
+          "examples": [
+            {
+              "video_id": "L21_V021",
+              "t_start": 342.0,
+              "t_end": 362.0,
+              "frame_id": 10262,
+              "idx": 16721,
+              "video_url": "https://youtube.com/watch?v=hTTaBTWWipY",
+              "topic_hits": [],
+              "text": "thường độ ấm cao tạo điều kiện cho sâu róm sinh trưởng mạnh thúng chai hay còn gọi là thuyền thúng được ngư dân phú yên dùng để đi câu mực hay chở khách du lịch tạo nên một trong những nét đặc trưng của vùng biển này là nghề thúng chai phú mỹ ở xã an dân huyện tuy an cho đến nay vẫn còn giữ cách làm truyền thống từ vật liệu cho đến.",
+              "evidence": "raw_ASR_cache_unverified_audio"
+            },
+            {
+              "video_id": "L21_V024",
+              "t_start": 589.0,
+              "t_end": 609.0,
+              "frame_id": 14741,
+              "idx": 19336,
+              "video_url": "https://youtube.com/watch?v=wgPPoa7OcmE",
+              "topic_hits": [],
+              "text": "qua đường để về nhà lực lượng chức năng tỉnh phú yên vừa phát hiện tạm giữ hơn chục tấn hàng hóa nhập lậu trái phép trong ngày 23/8 bằng các biện pháp nghiệp vụ khoảng 12 giờ trưa cùng ngày đội quản lý trật tự số 3 cục quản lý trật tự tỉnh phú yên khám xét xe tải do ông pê hắt hắt vụ tải.",
+              "evidence": "raw_ASR_cache_unverified_audio"
+            }
+          ]
+        }
+      },
+      "candidate_in_cache_by_url": null,
+      "ground_truth_verified": false
+    },
+    {
+      "query_id": "Q04",
+      "title": "Làng nghề Hội An: Quảng Nam cũ → Đà Nẵng hiện nay",
+      "query": "Tìm phóng sự ngắn về làng nghề ven đô có người dân chăm sóc những luống rau xanh và nghệ nhân làm đèn lồng nhiều màu tại khu vực Hội An, thuộc thành phố Đà Nẵng hiện nay.",
+      "candidate_title": "Vẻ đẹp làng nghề xứ Quảng — VTV",
+      "candidate_url": "https://vtv.vn/video/ve-dep-lang-nghe-xu-quang-737827.htm",
+      "lexical": {
+        "current": {
+          "term": "Đà Nẵng",
+          "code_ocr_frames": 24,
+          "code_asr_frames": 0,
+          "raw_asr_segments": 13,
+          "raw_asr_videos": 7,
+          "topic_cooccurrence_segments": 0,
+          "examples": [
+            {
+              "video_id": "L21_V003",
+              "t_start": 418.0,
+              "t_end": 438.0,
+              "frame_id": 10465,
+              "idx": 2242,
+              "video_url": "https://youtube.com/watch?v=JrDeTiLY0u8",
+              "topic_hits": [],
+              "text": "kinh nghiệm sưu tầm sáng tạo trong lao động nghệ thuật hội thi diễn ra đến hết ngày 4/8 ở phần an ninh trật tự nhanh chóng dập tắt xe ô tô cháy trong hầm vượt sông sài gòn và ô tô mất lái tồn 6 xe máy ở đà nẵng.",
+              "evidence": "raw_ASR_cache_unverified_audio"
+            },
+            {
+              "video_id": "L21_V003",
+              "t_start": 437.0,
+              "t_end": 457.0,
+              "frame_id": 10928,
+              "idx": 2278,
+              "video_url": "https://youtube.com/watch?v=JrDeTiLY0u8",
+              "topic_hits": [],
+              "text": "sáu xe máy ở đà nẵng tối ngày 2/8 một chiếc ô tô lưu thông qua hầm vượt sông sài gòn thì bốc cháy vụ việc làm một hướng hầm chui bị phong tỏa giao thông ùn tắc khoảng 18 giờ 30 phút ô.",
+              "evidence": "raw_ASR_cache_unverified_audio"
+            },
+            {
+              "video_id": "L21_V003",
+              "t_start": 570.0,
+              "t_end": 590.0,
+              "frame_id": 14302,
+              "idx": 2341,
+              "video_url": "https://youtube.com/watch?v=JrDeTiLY0u8",
+              "topic_hits": [],
+              "text": "vào sáu xe máy đang đậu bên lề đường khiến một người bị thương vụ việc xảy ra chiều qua ở quận thanh khê đà nẵng theo thông tin ban đầu lúc mười bảy giờ bốn mươi hai phút ngày hai tháng tám nam tài xế điều khiển xe ô tô màu trắng trên đường dũng sỹ thanh khê phường thanh khê tây quận thanh khê đà nẵng theo hướng ra đường biển nguyễn tất thành.",
+              "evidence": "raw_ASR_cache_unverified_audio"
+            }
+          ]
+        },
+        "historical": {
+          "term": "Quảng Nam",
+          "code_ocr_frames": 103,
+          "code_asr_frames": 0,
+          "raw_asr_segments": 5,
+          "raw_asr_videos": 4,
+          "topic_cooccurrence_segments": 0,
+          "examples": [
+            {
+              "video_id": "L21_V001",
+              "t_start": 228.0,
+              "t_end": 248.0,
+              "frame_id": 6877,
+              "idx": 169,
+              "video_url": "https://youtube.com/watch?v=Rzpw5WR7nAY",
+              "topic_hits": [],
+              "text": "hiện tượng ngoạn mục này thu hút nhiều người đến xem hiện tại để đảm bảo an toàn trong lúc chờ xác minh nguyên nhân chính quyền xã đã căng dây cảnh báo nguy hiểm để người dân không đến gần ngày 30/7 bệnh viện trung ương huế cho biết bệnh nhân 43 tuổi ở quảng nam vừa được ghép tim hiện dần hồi phục sức khoẻ.",
+              "evidence": "raw_ASR_cache_unverified_audio"
+            },
+            {
+              "video_id": "L21_V016",
+              "t_start": 228.0,
+              "t_end": 248.0,
+              "frame_id": 6849,
+              "idx": 13040,
+              "video_url": "https://youtube.com/watch?v=m513jMSeLds",
+              "topic_hits": [],
+              "text": "căn bản tình trạng tắc nghẽn tại cảng hàng không quốc tế tân sơn nhất một ngôi làng dệt chiếu thủ công nức tiếng trong lịch sử từng trải qua giai đoạn khó khăn vì sức ép hàng công nghiệp nay làng dệt ở huyện duy xuyên tỉnh quảng nam này đang đứng trước cơ hội hồi sinh trở lại nhờ gắn vững.",
+              "evidence": "raw_ASR_cache_unverified_audio"
+            },
+            {
+              "video_id": "L21_V026",
+              "t_start": 38.0,
+              "t_end": 58.0,
+              "frame_id": 1313,
+              "idx": 20914,
+              "video_url": "https://youtube.com/watch?v=pj1VkEuMYM4",
+              "topic_hits": [],
+              "text": "khánh từ ngày 2 đến 5 tháng 9 hàng năm vì số ngày nghỉ chính thức trong năm còn ít và để công nhân có cơ hội được đưa con tới trường dự lễ khai giảng bộ lao động thương binh và xã hội nhận được kiến nghị cử tri các tỉnh bắc kạn hải dương quảng nam khánh hòa và bình thuận do ủy ban thường vụ quốc hội chuyển đến theo đó cử tri đề",
+              "evidence": "raw_ASR_cache_unverified_audio"
+            }
+          ]
+        }
+      },
+      "candidate_in_cache_by_url": null,
+      "ground_truth_verified": false
+    },
+    {
+      "query_id": "Q05",
+      "title": "Vườn điều cháy: Bình Phước cũ → Đồng Nai hiện nay",
+      "query": "Tìm bản tin về một người đàn ông vào vườn điều đốt lá và dọn rác, sau đó được phát hiện tử vong gần khu vực vườn điều bị cháy, tại địa bàn tỉnh Đồng Nai hiện nay.",
+      "candidate_title": "Điều tra vụ người đàn ông tử vong gần vườn điều cháy ở Bình Phước — Báo Thanh Niên, YouTube",
+      "candidate_url": "https://www.youtube.com/watch?v=TeYlZeBynu4",
+      "lexical": {
+        "current": {
+          "term": "Đồng Nai",
+          "code_ocr_frames": 329,
+          "code_asr_frames": 0,
+          "raw_asr_segments": 31,
+          "raw_asr_videos": 15,
+          "topic_cooccurrence_segments": 4,
+          "examples": [
+            {
+              "video_id": "L21_V007",
+              "t_start": 399.0,
+              "t_end": 419.0,
+              "frame_id": 11987,
+              "idx": 4763,
+              "video_url": "https://youtube.com/watch?v=XGkqs8JOkUE",
+              "topic_hits": [
+                "cháy"
+              ],
+              "text": "dài khoảng 20 phút sau đám cháy được kiểm soát theo lời nhân viên cửa hàng khói đen kèm theo mùi khét bốc ra từ trên trần nhà bắng lửa vào các vật dễ cháy dẫn đến vụ hỏa hoạn ngày 6/8 cơ quan cảnh sát điều tra công an tỉnh đồng nai đã khởi tố vụ án hình sự về vi phạm quy định tham gia giao thông đường bộ liên.",
+              "evidence": "raw_ASR_cache_unverified_audio"
+            },
+            {
+              "video_id": "L21_V008",
+              "t_start": 1273.0,
+              "t_end": 1293.0,
+              "frame_id": 31844,
+              "idx": 6197,
+              "video_url": "https://youtube.com/watch?v=VfiS267Cq8Q",
+              "topic_hits": [
+                "cháy"
+              ],
+              "text": "hiệu quả ngoài chó tại đây cũng có các lớp học yoga cùng mèo và dê tin cập nhật thưa quý vị đêm qua tại đồng nai đã xảy ra cháy lớn lực lượng chức năng đã nỗ lực khống chế dập tắt đám cháy tại một công ty nằm trong khu công nghiệp bầu séo huyện trảng bơm đến hai mươi ba giờ ba mươi phút đám cháy cơ bản được khống.",
+              "evidence": "raw_ASR_cache_unverified_audio"
+            },
+            {
+              "video_id": "L21_V008",
+              "t_start": 1311.0,
+              "t_end": 1331.0,
+              "frame_id": 32793,
+              "idx": 6212,
+              "video_url": "https://youtube.com/watch?v=VfiS267Cq8Q",
+              "topic_hits": [
+                "cháy"
+              ],
+              "text": "cháy tại chỗ để dập lửa đồng thời báo lực lượng chức năng phòng cảnh sát phòng cháy chữa cháy và cứu nạn cứu hộ công an tỉnh đồng nai cùng công an huyện trảng bom đã huy động người và phương tiện đến hiện trường tổ chức dập lửa đồng thời phun nước làm mát khống chế không để lửa cháy lan nguyên nhân và thiệt hại từ vụ cháy đang được điều tra làm.",
+              "evidence": "raw_ASR_cache_unverified_audio"
+            }
+          ]
+        },
+        "historical": {
+          "term": "Bình Phước",
+          "code_ocr_frames": 142,
+          "code_asr_frames": 0,
+          "raw_asr_segments": 6,
+          "raw_asr_videos": 5,
+          "topic_cooccurrence_segments": 1,
+          "examples": [
+            {
+              "video_id": "L21_V030",
+              "t_start": 456.0,
+              "t_end": 476.0,
+              "frame_id": 13727,
+              "idx": 25001,
+              "video_url": "https://youtube.com/watch?v=5HtjWheNDPM",
+              "topic_hits": [
+                "cháy"
+              ],
+              "text": "vụ cháy không gây thiệt hại về người tuy nhiên phương tiện cùng các tài sản trên xe bị thiêu rụi hoàn toàn lực lượng chức năng đang phối hợp điều tra làm rõ nguyên nhân vụ cháy tại tỉnh bình phước khoảng 8 giờ 35 phút sáng ngày 29/8 xe tải lưu thông trên đường mai thúc loan hướng từ thành.",
+              "evidence": "raw_ASR_cache_unverified_audio"
+            },
+            {
+              "video_id": "L21_V008",
+              "t_start": 741.0,
+              "t_end": 761.0,
+              "frame_id": 18618,
+              "idx": 5749,
+              "video_url": "https://youtube.com/watch?v=VfiS267Cq8Q",
+              "topic_hits": [],
+              "text": "người gây thương tích rồi bỏ trốn vừa bị lực lượng cảnh sát giao thông tỉnh Bình Phước chặn bắt được đó là Phạm Uy Phong mười chín tuổi ngụ xã Đường Mười huyện Bù Đăng vào tối ngày 6/8 Phong dùng dao chém trọng thương một nam thanh niên tại xã Đất Nhàu huyện Bù Đăng sau khi gây án đối tượng đã lên xe khách trốn về thành phố Hồ Chí Minh.",
+              "evidence": "raw_ASR_cache_unverified_audio"
+            },
+            {
+              "video_id": "L21_V008",
+              "t_start": 760.0,
+              "t_end": 780.0,
+              "frame_id": 19052,
+              "idx": 5759,
+              "video_url": "https://youtube.com/watch?v=VfiS267Cq8Q",
+              "topic_hits": [],
+              "text": "phố Hồ Chí Minh nhận tin báo trạm cảnh sát giao thông Đồng Phú đã cử tổ công tác sử dụng xe ô tô đặc chủng truy đuổi đến quốc lộ mười một thuộc thành phố Đồng Xoài tỉnh Bình Phước tổ công tác phát hiện xe khách chở đối tượng Phong liền ra hiệu lệnh dừng xe lực lượng đã nhanh chóng khống chế đối tượng sau đó dẫn giải và bàn giao cho công an huyện Bù Đăng",
+              "evidence": "raw_ASR_cache_unverified_audio"
+            }
+          ]
+        }
+      },
+      "candidate_in_cache_by_url": null,
+      "ground_truth_verified": false
+    },
+    {
+      "query_id": "Q06",
+      "title": "Phát triển công nghiệp: Bình Dương cũ → TP.HCM hiện nay",
+      "query": "Tìm phóng sự về việc quy hoạch không gian phát triển công nghiệp, mở rộng các nhà máy và khu công nghiệp ở khu vực phía bắc hoặc đông bắc TP.HCM hiện nay.",
+      "candidate_title": "Phóng sự: Bình Dương định hình không gian phát triển công nghiệp mới — VTV",
+      "candidate_url": "https://vtv.vn/video/phong-su-binh-duong-dinh-hinh-khong-gian-phat-trien-cong-nghiep-moi-678408.htm",
+      "lexical": {
+        "current": {
+          "term": "TP.HCM",
+          "code_ocr_frames": 2491,
+          "code_asr_frames": 0,
+          "raw_asr_segments": 0,
+          "raw_asr_videos": 0,
+          "topic_cooccurrence_segments": 0,
+          "examples": []
+        },
+        "historical": {
+          "term": "Bình Dương",
+          "code_ocr_frames": 298,
+          "code_asr_frames": 0,
+          "raw_asr_segments": 37,
+          "raw_asr_videos": 19,
+          "topic_cooccurrence_segments": 3,
+          "examples": [
+            {
+              "video_id": "L21_V012",
+              "t_start": 437.0,
+              "t_end": 457.0,
+              "frame_id": 13136,
+              "idx": 9380,
+              "video_url": "https://youtube.com/watch?v=cwMcSunEakw",
+              "topic_hits": [
+                "công nghiệp"
+              ],
+              "text": "chín giờ anh vinh chạy xe máy trên đường huỳnh thị tươi hướng từ khu công nghiệp tân đông hiệp bê ra đường nguyễn thiện minh khai thuộc phường tân bình thành phố dĩ an tỉnh bình dương khi đến đoạn đường cong vinh ôm cua lấn qua trái lao lên vỉa hè tông vào cột điện cú thông mạnh khiến người này bị thương dù được đưa vào bệnh viện cấp cứu nhưng đã tử vong sau đó những tin báo công an thành phố dĩ an đã đến.",
+              "evidence": "raw_ASR_cache_unverified_audio"
+            },
+            {
+              "video_id": "L21_V018",
+              "t_start": 19.0,
+              "t_end": 39.0,
+              "frame_id": 479,
+              "idx": 14545,
+              "video_url": "https://youtube.com/watch?v=1tKajOFGqSQ",
+              "topic_hits": [
+                "sản xuất"
+              ],
+              "text": "sở y tế thành phố hồ chí minh triển khai các giải pháp phòng chống bệnh đậu mụn khỉ mùa hè xanh thiện nguyện các bạn trẻ cống hiến và trưởng thành nhanh chóng khống chế được vụ cháy lớn tại công ty sản xuất dược tủ ở bình dương hôm qua 17/8 sở y tế thành.",
+              "evidence": "raw_ASR_cache_unverified_audio"
+            },
+            {
+              "video_id": "L21_V027",
+              "t_start": 418.0,
+              "t_end": 438.0,
+              "frame_id": 12561,
+              "idx": 22376,
+              "video_url": "https://youtube.com/watch?v=XjYeGkh1ZSg",
+              "topic_hits": [
+                "sản xuất"
+              ],
+              "text": "các lò bánh sẽ tăng cường sản xuất để kịp thời cung ứng cho thị trường ở phần an ninh thực tự tối qua mưa to như tuyến đường ở bến cát bình dương bị ngập nặng vào quốc lộ một a đoạn ở huyện châu thành tiền giang kẹt xe kéo dài vì.",
+              "evidence": "raw_ASR_cache_unverified_audio"
+            }
+          ]
+        }
+      },
+      "candidate_in_cache_by_url": null,
+      "ground_truth_verified": false
+    },
+    {
+      "query_id": "Q07",
+      "title": "Đời sống ven biển: Bà Rịa–Vũng Tàu cũ → TP.HCM hiện nay",
+      "query": "Tìm vlog đời sống ghi lại hành trình đi bộ dọc bờ biển, có cảnh các ki-ốt hoặc nhà hàng ven biển, người dân dạo biển và người quay di chuyển giữa các khu vực bãi tắm tại vùng ven biển TP.HCM hiện nay.",
+      "candidate_title": "Giải tỏa trắng! Bãi Sau Vũng Tàu | Dạo biển Bãi Trước đến Bãi Sau Vũng Tàu — Sunny Doan, YouTube",
+      "candidate_url": "https://www.youtube.com/watch?v=5vRtHAnOlVI",
+      "lexical": {
+        "current": {
+          "term": "TP.HCM",
+          "code_ocr_frames": 2491,
+          "code_asr_frames": 0,
+          "raw_asr_segments": 0,
+          "raw_asr_videos": 0,
+          "topic_cooccurrence_segments": 0,
+          "examples": []
+        },
+        "historical": {
+          "term": "Vũng Tàu",
+          "code_ocr_frames": 339,
+          "code_asr_frames": 0,
+          "raw_asr_segments": 11,
+          "raw_asr_videos": 10,
+          "topic_cooccurrence_segments": 1,
+          "examples": [
+            {
+              "video_id": "L21_V024",
+              "t_start": 190.0,
+              "t_end": 210.0,
+              "frame_id": 4784,
+              "idx": 19025,
+              "video_url": "https://youtube.com/watch?v=wgPPoa7OcmE",
+              "topic_hits": [
+                "bãi trước"
+              ],
+              "text": "đã nhập hàng quá lâu không có nguồn gốc nhằm trục lợi người tiêu dùng nên hết sức cảnh giác với các sản phẩm này tránh tiền mất tật mang những ngày qua người dân tại thành phố vũng tàu liên tục phản ánh tình trạng nước thải xả thẳng ra khu vực biển bãi trước gây ô nhiễm môi trường thời điểm xả thải thường là vào ban đêm hoặc",
+              "evidence": "raw_ASR_cache_unverified_audio"
+            },
+            {
+              "video_id": "L21_V006",
+              "t_start": 589.0,
+              "t_end": 609.0,
+              "frame_id": 17850,
+              "idx": 4066,
+              "video_url": "https://youtube.com/watch?v=HphV3ZNfA5A",
+              "topic_hits": [],
+              "text": "tối ngày 5/8 công an thành phố dĩ an tỉnh bình dương đã điều tra làm rõ nguyên nhân vụ tai nạn giao thông giữa xe container và xe máy làm một người tử vong trên cầu vượt năm 50 khoảng 19 giờ tối chị lữ thị yến 36 tuổi ngụ bà rịa vũng tàu chạy xe máy trên đường đê tê bảy bốn ba hướng từ quân đoàn bốn unk.",
+              "evidence": "raw_ASR_cache_unverified_audio"
+            },
+            {
+              "video_id": "L21_V008",
+              "t_start": 646.0,
+              "t_end": 666.0,
+              "frame_id": 16271,
+              "idx": 5665,
+              "video_url": "https://youtube.com/watch?v=VfiS267Cq8Q",
+              "topic_hits": [],
+              "text": "chiều qua đồn biên phòng cửa khẩu cảng cà ná huyện thuận nam tỉnh ninh thuận cho biết 9 ngư dân trên một tàu cá gặp nạn trên biển đã được đưa vào bờ an toàn vào khoảng 10 giờ ngày 7/8 tàu cá hành nghề pha sút do ông huỳnh ngọc hoàng làm thuyền trưởng đang từ bà rịa vũng tàu diệt cảng cà ná khi đến dùng biển tuyên.",
+              "evidence": "raw_ASR_cache_unverified_audio"
+            }
+          ]
+        }
+      },
+      "candidate_in_cache_by_url": null,
+      "ground_truth_verified": false
+    },
+    {
+      "query_id": "Q08",
+      "title": "Phát triển địa phương: Hậu Giang cũ → TP. Cần Thơ hiện nay",
+      "query": "Tìm phóng sự tổng kết quá trình thay đổi kinh tế, hạ tầng và đời sống nông thôn trong khoảng 15 năm ở phần địa bàn thuộc thành phố Cần Thơ hiện nay.",
+      "candidate_title": "Phóng sự: Hậu Giang - 15 năm phát triển — VTV",
+      "candidate_url": "https://vtv.vn/video/phong-su-hau-giang-15-nam-phat-trien-343434.htm",
+      "lexical": {
+        "current": {
+          "term": "Cần Thơ",
+          "code_ocr_frames": 287,
+          "code_asr_frames": 0,
+          "raw_asr_segments": 12,
+          "raw_asr_videos": 8,
+          "topic_cooccurrence_segments": 1,
+          "examples": [
+            {
+              "video_id": "L21_V001",
+              "t_start": 114.0,
+              "t_end": 134.0,
+              "frame_id": 3495,
+              "idx": 97,
+              "video_url": "https://youtube.com/watch?v=Rzpw5WR7nAY",
+              "topic_hits": [
+                "phát triển"
+              ],
+              "text": "được các giải pháp phòng chống thiên tai trong quy hoạch phát triển vấn đề chuyển đổi sản xuất phải song song với vấn đề quản lý phòng chống thiên tai tại thành phố cần thơ bảy tháng đầu năm hai ngàn không trăm hai mươi bốn trên địa bàn xảy ra 24 vụ sạt lở bờ sông tại các.",
+              "evidence": "raw_ASR_cache_unverified_audio"
+            },
+            {
+              "video_id": "L21_V006",
+              "t_start": 19.0,
+              "t_end": 39.0,
+              "frame_id": 626,
+              "idx": 3569,
+              "video_url": "https://youtube.com/watch?v=HphV3ZNfA5A",
+              "topic_hits": [],
+              "text": "tiếp tục xuất hiện động đất tại khu vực huyện long tỉnh cần thơm tổ chức kỷ lục việt nam xác lập một trăm món bánh dân gian chế biến từ thốt nốt chạy quang ăn tại khu phố ẩm thực đám người trong nhà kịp逃脱到句子被切断的地方，只转换已有的文本部分，不猜测或补全缺失的数字：\"tiếp tục xuất hiện động đất tại khu vực huyện long tỉnh cần thơm tổ chức kỷ lục việt nam xác lập một trăm món bánh dân gian chế biến từ thốt nốt chạy quang ăn tại khu phố ẩm thực đám người trong nhà kịp thoát ra nơi an toàn trung tâm báo tin động đất và cảnh báo sóng thần viện.",
+              "evidence": "raw_ASR_cache_unverified_audio"
+            },
+            {
+              "video_id": "L21_V009",
+              "t_start": 437.0,
+              "t_end": 457.0,
+              "frame_id": 10981,
+              "idx": 6661,
+              "video_url": "https://youtube.com/watch?v=jRmRk5Fhfnk",
+              "topic_hits": [],
+              "text": "cứu các bác sĩ phải nội soi lấy ra dị vật trong đường tiêu hóa bệnh nhân các bác sĩ lưu ý gặp những trường hợp này cần đến các cơ sở y tế để tránh gặp nguy hiểm theo bệnh viện hoàn mỹ cửu long thành phố cần thơ trước đó chị en nờ ở sóc trăng trong lúc uống thuốc vào buổi tối do sơ suất đã nuốt cả viên thuốc còn nguy.",
+              "evidence": "raw_ASR_cache_unverified_audio"
+            }
+          ]
+        },
+        "historical": {
+          "term": "Hậu Giang",
+          "code_ocr_frames": 20,
+          "code_asr_frames": 0,
+          "raw_asr_segments": 5,
+          "raw_asr_videos": 2,
+          "topic_cooccurrence_segments": 0,
+          "examples": [
+            {
+              "video_id": "L21_V005",
+              "t_start": 114.0,
+              "t_end": 134.0,
+              "frame_id": 3464,
+              "idx": 2912,
+              "video_url": "https://youtube.com/watch?v=GT5KeMmD5Sw",
+              "topic_hits": [],
+              "text": "kế hoạch sản xuất mùa vụ đảm bảo cơ cấu giống hợp lý về lâu dài ngày nông nghiệp khuyến khích các doanh nghiệp tích cực tham gia kế hoạch sản xuất một triệu héc ta lúa gạo chất lượng cao phát thải thấp để đáp ứng tốt hơn cho thị trường hè nay tại tỉnh hậu giang có những lớp học tiếng anh miễn phí thu hút đông đảo những đối tượng đặc biệt tham gia đó là các em thiếu nhi đồng bào dân.",
+              "evidence": "raw_ASR_cache_unverified_audio"
+            },
+            {
+              "video_id": "L21_V005",
+              "t_start": 171.0,
+              "t_end": 191.0,
+              "frame_id": 5142,
+              "idx": 2971,
+              "video_url": "https://youtube.com/watch?v=GT5KeMmD5Sw",
+              "topic_hits": [],
+              "text": "chống dịch bệnh trong dịp hè đây là hoạt động vô cùng ý nghĩa của tuổi trẻ hậu giang hiện tại thành đoàn dị thanh đã mở được ba lớp trên địa bàn còn trên toàn tỉnh hiện có bốn mươi bảy lớp dạy tiếng anh miễn phí do đoàn thanh niên các cấp tổ chức thu hút một nghìn bốn trăm năm mươi thành thiếu nhi dự kiến hoạt động sẽ tiếp tục được nhân rộng trong thời gian tới đến các địa bàn có đông đồng bào dân tộc thiểu",
+              "evidence": "raw_ASR_cache_unverified_audio"
+            },
+            {
+              "video_id": "L21_V015",
+              "t_start": 399.0,
+              "t_end": 419.0,
+              "frame_id": 11971,
+              "idx": 12085,
+              "video_url": "https://youtube.com/watch?v=4MADNqa2Ihw",
+              "topic_hits": [],
+              "text": "và tạm giam nghi phạm lập công ty lừa đảo xuất khẩu lao động ở hậu giang thưa quý vị chiều mười bốn tháng tám công an thành phố biên hòa phối hợp với phòng thanh tra cục chăn nuôi và thú y đồng nai và đội quản lý.",
+              "evidence": "raw_ASR_cache_unverified_audio"
+            }
+          ]
+        }
+      },
+      "candidate_in_cache_by_url": null,
+      "ground_truth_verified": false
+    },
+    {
+      "query_id": "Q09",
+      "title": "Cánh đồng điện gió: Bạc Liêu cũ → Cà Mau hiện nay",
+      "query": "Tìm phóng sự phong cảnh ven biển có hàng chục tua-bin gió màu trắng dựng gần mặt nước, các tua-bin trải dài theo bờ biển và có cảnh quan sát từ xa tại khu vực thuộc tỉnh Cà Mau hiện nay.",
+      "candidate_title": "V - Việt Nam: Cánh đồng điện gió Bạc Liêu — VTV",
+      "candidate_url": "https://vtv.vn/video/v-viet-nam-canh-dong-dien-gio-bac-lieu-422071.htm",
+      "lexical": {
+        "current": {
+          "term": "Cà Mau",
+          "code_ocr_frames": 251,
+          "code_asr_frames": 0,
+          "raw_asr_segments": 10,
+          "raw_asr_videos": 4,
+          "topic_cooccurrence_segments": 0,
+          "examples": [
+            {
+              "video_id": "L21_V009",
+              "t_start": 361.0,
+              "t_end": 381.0,
+              "frame_id": 9065,
+              "idx": 6581,
+              "video_url": "https://youtube.com/watch?v=jRmRk5Fhfnk",
+              "topic_hits": [],
+              "text": "chăn nuôi thời điểm này đang là mùa sinh sản của các loại cá đồng đây cũng là lúc những người dân thiếu ý thức tiến hành đánh bắt cá non cá con để bán cơ quan chức năng tỉnh cà mau đang ra tay chấn chỉnh việc làm này cứ bắt đầu vào mùa mưa dạo quanh một số điểm chợ ở thành phố cà mau dễ.",
+              "evidence": "raw_ASR_cache_unverified_audio"
+            },
+            {
+              "video_id": "L21_V009",
+              "t_start": 380.0,
+              "t_end": 400.0,
+              "frame_id": 9508,
+              "idx": 6589,
+              "video_url": "https://youtube.com/watch?v=jRmRk5Fhfnk",
+              "topic_hits": [],
+              "text": "của Cà Mau dễ bắt gặp cảnh tiểu thương buôn bán cá lóc cá rô non đa phần cá non được người dân đánh bắt ở các ao đìa thuộc vùng ven nội đô thành phố Cà Mau sau đó bán lại cho các tiểu thương để bày bán ở chợ giá loại cá này thường cao trên dưới 200.000 đồng mỗi ký vừa qua đoàn kiểm tra của ban quản lý chợ thành phố Cà Mau ra quân tài trợ.",
+              "evidence": "raw_ASR_cache_unverified_audio"
+            },
+            {
+              "video_id": "L21_V009",
+              "t_start": 399.0,
+              "t_end": 419.0,
+              "frame_id": 10005,
+              "idx": 6614,
+              "video_url": "https://youtube.com/watch?v=jRmRk5Fhfnk",
+              "topic_hits": [],
+              "text": "mau ra quân tại chợ phường 47 và phường 8 thu giữ được hơn 1,5 kg cá lồng đồng hay cá lóc con còn rất nhỏ đoàn kiểm tra đã thu giữ và thả toàn bộ cá non sống về biển thiên nhiên qua đó giúp phục hồi cá đồng sắp tới được dồi dào hơn hiện các tiểu thương buôn các loại thủy sản tươi trên địa bàn thành phố cà mau đã phải ký cam kết không mua",
+              "evidence": "raw_ASR_cache_unverified_audio"
+            }
+          ]
+        },
+        "historical": {
+          "term": "Bạc Liêu",
+          "code_ocr_frames": 176,
+          "code_asr_frames": 0,
+          "raw_asr_segments": 5,
+          "raw_asr_videos": 3,
+          "topic_cooccurrence_segments": 0,
+          "examples": [
+            {
+              "video_id": "L21_V002",
+              "t_start": 285.0,
+              "t_end": 305.0,
+              "frame_id": 8611,
+              "idx": 1304,
+              "video_url": "https://youtube.com/watch?v=qqC4FLMNLdI",
+              "topic_hits": [],
+              "text": "mở ra cơ hội lớn cho nông sản việt nam tiếp cận thị trường quốc tế thưa quý vị ngày 18/7 vừa qua tháp cổ vĩnh hưng ở huyện vĩnh lợi tỉnh bạc liêu đã chính thức được công nhận là di tích quốc gia đặc biệt tháp vĩnh hưng có kiến trúc mang dấu ấn cổ xưa còn sót lại khối nền văn hoá ốc eo ở khu vực tây nam bộ trải qua hơn ngàn.",
+              "evidence": "raw_ASR_cache_unverified_audio"
+            },
+            {
+              "video_id": "L21_V007",
+              "t_start": 0.0,
+              "t_end": 20.0,
+              "frame_id": 1,
+              "idx": 4401,
+              "video_url": "https://youtube.com/watch?v=XGkqs8JOkUE",
+              "topic_hits": [],
+              "text": "chào mừng quý vị đến với chương trình 60 giây của đài truyền hình thành phố hồ chí minh chương trình sáng nay sẽ có những thông tin nổi bật sau đây bạc liêu hấp khẩn trước tình hình sạt lở tuyến đê biển đông diễn biến phức tạp xuất khẩu cá ngừ xe hàng.",
+              "evidence": "raw_ASR_cache_unverified_audio"
+            },
+            {
+              "video_id": "L21_V007",
+              "t_start": 95.0,
+              "t_end": 115.0,
+              "frame_id": 2862,
+              "idx": 4483,
+              "video_url": "https://youtube.com/watch?v=XGkqs8JOkUE",
+              "topic_hits": [],
+              "text": "unk thiên tài từ cấp xã đến tỉnh của Yên Bái, Tuyên Quang, Phú Thọ thông tin tình hình sạt lở tuyến đê Biển Đông đoạn giáp ranh hay tỉnh Bạc Liêu, Sóc Trăng diễn biến phức tạp có nguy cơ vỡ cao đe dọa đến tài sản, tính mạng, sản xuất của người dân ngày 6/8 ủy ban nhân dân tỉnh Bạc Liêu đã tổ chức cuộc họp khẩn.",
+              "evidence": "raw_ASR_cache_unverified_audio"
+            }
+          ]
+        }
+      },
+      "candidate_in_cache_by_url": null,
+      "ground_truth_verified": false
+    },
+    {
+      "query_id": "Q10",
+      "title": "Nghề dừa: Bến Tre cũ → Vĩnh Long hiện nay",
+      "query": "Tìm phóng sự về đời sống gắn với cây dừa, có cảnh người dân thu hoạch dừa và giới thiệu sản phẩm, vật dụng hoặc nghề truyền thống được tạo ra từ cây dừa ở khu vực thuộc tỉnh Vĩnh Long hiện nay.",
+      "candidate_title": "Nhịp đập Việt Nam: Độc đáo dừa Bến Tre — VTV",
+      "candidate_url": "https://vtv.vn/video/nhip-dap-viet-namdoc-dao-dua-ben-tre-512427.htm",
+      "lexical": {
+        "current": {
+          "term": "Vĩnh Long",
+          "code_ocr_frames": 105,
+          "code_asr_frames": 0,
+          "raw_asr_segments": 3,
+          "raw_asr_videos": 3,
+          "topic_cooccurrence_segments": 0,
+          "examples": [
+            {
+              "video_id": "L21_V003",
+              "t_start": 665.0,
+              "t_end": 685.0,
+              "frame_id": 16695,
+              "idx": 2393,
+              "video_url": "https://youtube.com/watch?v=JrDeTiLY0u8",
+              "topic_hits": [],
+              "text": "nơi xảy ra tai nạn là rất cao công an tỉnh vĩnh long cho biết đơn vị vừa phối hợp với công an huyện long hồ và công an xã tân hạnh triệt xóa nhóm đối tượng có liên quan đến hành vi đánh bạc trên địa bàn trước đó vào khoảng mười bốn giờ mười phút ngày 1/8 lực lượng công an kiểm tra khu đất trống nằm ven.",
+              "evidence": "raw_ASR_cache_unverified_audio"
+            },
+            {
+              "video_id": "L21_V009",
+              "t_start": 627.0,
+              "t_end": 647.0,
+              "frame_id": 15827,
+              "idx": 6784,
+              "video_url": "https://youtube.com/watch?v=jRmRk5Fhfnk",
+              "topic_hits": [],
+              "text": "trật tự phòng cảnh sát quản lý hành chính về trật tự xã hội phối hợp với lực lượng cảnh sát cơ động và công an thành phố vĩnh long vừa bắt quả tang một tụ điểm đánh bạc trên địa bàn tạm giữ mười chín người liên quan và số tiền gần một trăm ba mươi triệu đồng giao thời điểm trên tổ công tác được kích vào căn nhà số hai trăm năm mươi sáu khóm mỹ phú phường tân hội.",
+              "evidence": "raw_ASR_cache_unverified_audio"
+            },
+            {
+              "video_id": "L21_V021",
+              "t_start": 418.0,
+              "t_end": 438.0,
+              "frame_id": 12628,
+              "idx": 16822,
+              "video_url": "https://youtube.com/watch?v=hTTaBTWWipY",
+              "topic_hits": [],
+              "text": "sinh nhai của người dân nó còn được dùng để phục vụ du lịch và xuất khẩu sang nước ngoài thời gian gần đây một vài trăm mạng xã hội trên địa bàn tỉnh vĩnh long liên tục đăng tải hình ảnh các cháu bé với nội dung tìm trẻ lạc mong muốn cộng đồng mạng chia sẻ thông tin này đang làm nhiều người dân lo lắng bất an về tình hình an ninh trật tự trên địa bàn vì vậy công.",
+              "evidence": "raw_ASR_cache_unverified_audio"
+            }
+          ]
+        },
+        "historical": {
+          "term": "Bến Tre",
+          "code_ocr_frames": 79,
+          "code_asr_frames": 0,
+          "raw_asr_segments": 7,
+          "raw_asr_videos": 5,
+          "topic_cooccurrence_segments": 0,
+          "examples": [
+            {
+              "video_id": "L21_V015",
+              "t_start": 38.0,
+              "t_end": 58.0,
+              "frame_id": 1146,
+              "idx": 11761,
+              "video_url": "https://youtube.com/watch?v=4MADNqa2Ihw",
+              "topic_hits": [],
+              "text": "hoàn thành sớm hơn dự kiến 2 ngày thông tin vừa được bà trần thị kim uyên giám đốc công ty trách nhiệm hữu hạn bê ô tê cầu rạch miễu bến tre xác nhận như vậy trong khung giờ 22 giờ đến 4 giờ sáng ngày 14/8 lệnh cấm xe ô tô qua cầu rạch miễu không còn hiệu lực việc lưu thông qua cầu sẽ diễn ra bình thường.",
+              "evidence": "raw_ASR_cache_unverified_audio"
+            },
+            {
+              "video_id": "L21_V015",
+              "t_start": 57.0,
+              "t_end": 77.0,
+              "frame_id": 1731,
+              "idx": 11768,
+              "video_url": "https://youtube.com/watch?v=4MADNqa2Ihw",
+              "topic_hits": [],
+              "text": "bình thường trước đó trong đêm ngày 13 rạng sáng ngày 14 tháng 8 các đơn vị hữu quan đã chốt chặn xe ô tô lên cầu rạch miễu để kiểm định thử tải cầu sau khoảng 15 năm đưa vào sử dụng cầu rạch miễu nối hai tỉnh tiền giang và bến tre đưa vào sử dụng từ năm 2009 đến nay với lượt xe cộ qua lại khoảng 20.000 lượt mỗi ngày đêm vượt gấp",
+              "evidence": "raw_ASR_cache_unverified_audio"
+            },
+            {
+              "video_id": "L21_V026",
+              "t_start": 589.0,
+              "t_end": 609.0,
+              "frame_id": 17681,
+              "idx": 21445,
+              "video_url": "https://youtube.com/watch?v=pj1VkEuMYM4",
+              "topic_hits": [],
+              "text": "xe ô tô con loại 4 chỗ mang biển kiểm soát tỉnh Trà Vinh lưu thông theo hướng từ tỉnh Bến Tre về tỉnh Tiền Giang khi xe qua đoạn giữa cầu Rạch Miễu thì va chạm vào phần hông của xe đầu kéo mang biển kiểm soát tỉnh Bến Tre lưu thông theo hướng ngược lại cú va chạm mạnh làm chiếc ô tô gãy trục bánh trước nằm cháng ngang đường còn xe đầu.",
+              "evidence": "raw_ASR_cache_unverified_audio"
+            }
+          ]
+        }
+      },
+      "candidate_in_cache_by_url": null,
+      "ground_truth_verified": false
+    },
+    {
+      "query_id": "Q11",
+      "title": "Du lịch đảo: Kiên Giang cũ → An Giang hiện nay",
+      "query": "Tìm bản tin về một hòn đảo thuộc tỉnh An Giang hiện nay có tốc độ tăng trưởng du lịch nhanh, thu hút nhiều khách quốc tế và phát triển hệ thống cơ sở lưu trú, nghỉ dưỡng ven biển.",
+      "candidate_title": "Phú Quốc là điểm du lịch phát triển nhanh nhất Đông Nam Á — VTV",
+      "candidate_url": "https://vtv.vn/video/phu-quoc-719887.htm",
+      "lexical": {
+        "current": {
+          "term": "An Giang",
+          "code_ocr_frames": 179,
+          "code_asr_frames": 0,
+          "raw_asr_segments": 11,
+          "raw_asr_videos": 5,
+          "topic_cooccurrence_segments": 1,
+          "examples": [
+            {
+              "video_id": "L21_V006",
+              "t_start": 247.0,
+              "t_end": 267.0,
+              "frame_id": 7501,
+              "idx": 3770,
+              "video_url": "https://youtube.com/watch?v=HphV3ZNfA5A",
+              "topic_hits": [
+                "du lịch"
+              ],
+              "text": "mạnh về kinh tế du lịch của thành phố cam ranh tổ chức kỷ lục việt nam lần đầu trao bằng xác lập kỷ lục trong ngày hội bánh dân gian nam bộ an giang năm 2024 kỷ lục được trưng bày tại vị trí trung tâm sân khấu ngày hội nơi năm mươi đầu bếp biểu diễn làm các món bánh dân gian đại diện tổ chức kỷ lục việt nam khẳng.",
+              "evidence": "raw_ASR_cache_unverified_audio"
+            },
+            {
+              "video_id": "L21_V003",
+              "t_start": 323.0,
+              "t_end": 343.0,
+              "frame_id": 8095,
+              "idx": 2134,
+              "video_url": "https://youtube.com/watch?v=JrDeTiLY0u8",
+              "topic_hits": [],
+              "text": "dâng cao tại nhiều nơi ở đồng bằng sông cửu long nước lũ tràn đồng cá linh xuất hiện nhiều người dân các vùng đầu nguồn sông bê công như tỉnh an giang đồng tháp tranh thủ đánh bắt cá linh tài trợ thực phẩm tam nung đồng tháp cá linh được bán với giá dao động từ hai trăm ngàn đến hai trăm năm mươi ngàn đồng một kg theo các tiểu thương năm nay.",
+              "evidence": "raw_ASR_cache_unverified_audio"
+            },
+            {
+              "video_id": "L21_V006",
+              "t_start": 285.0,
+              "t_end": 305.0,
+              "frame_id": 8573,
+              "idx": 3800,
+              "video_url": "https://youtube.com/watch?v=HphV3ZNfA5A",
+              "topic_hits": [],
+              "text": "bánh ướt tứ vị bánh quý phi bánh gà hội thi do trung tâm xúc tiến thương mại và đầu tư tỉnh an giang phối hợp với viện nghiên cứu phát triển bảo tồn văn hoá nghệ thuật đông nam á tổ chức với mục tiêu nâng cao chất lượng và bảo tồn giá trị văn hoá ẩm thực dân gian đặc biệt là các món bánh được chế biến từ thốt nốt một nguyên liệu quen thuộc và độc đáo của vùng đất bảy.",
+              "evidence": "raw_ASR_cache_unverified_audio"
+            }
+          ]
+        },
+        "historical": {
+          "term": "Kiên Giang",
+          "code_ocr_frames": 126,
+          "code_asr_frames": 0,
+          "raw_asr_segments": 4,
+          "raw_asr_videos": 3,
+          "topic_cooccurrence_segments": 0,
+          "examples": [
+            {
+              "video_id": "L21_V002",
+              "t_start": 494.0,
+              "t_end": 514.0,
+              "frame_id": 14863,
+              "idx": 1433,
+              "video_url": "https://youtube.com/watch?v=qqC4FLMNLdI",
+              "topic_hits": [],
+              "text": "nói chậm khiến ông bê ngã xuống đường bị xe kéo cán tử vong tại chỗ theo nhân chứng ông bê đã điều khiển xe máy rẽ trái nhưng rơi trúng điểm mù của xe đầu kéo nên tài xế không nhìn thấy dẫn tới tai nạn đáng tiếc hiện nguyên nhân vụ việc đang được điều tra xử lý hôm qua chủ ăng ten của đài phát thanh truyền hình tỉnh kiên giang bất.",
+              "evidence": "raw_ASR_cache_unverified_audio"
+            },
+            {
+              "video_id": "L21_V002",
+              "t_start": 513.0,
+              "t_end": 533.0,
+              "frame_id": 15420,
+              "idx": 1441,
+              "video_url": "https://youtube.com/watch?v=qqC4FLMNLdI",
+              "topic_hits": [],
+              "text": "hình tỉnh kiên giang bất ngờ đổ sập vụ việc làm 3 căn phòng trọ bị ảnh hưởng và 2 người bị thương nhẹ sau khi tháo dỡ một phần khoảng 9 giờ 30 phút ngày 1/8 trụ anten của đài phát thanh truyền hình tỉnh kiên giang đã bất ngờ đổ sập phần còn lại vụ việc gây thiệt hại cho 3 căn phòng trọ của người dân tại hẻm 94 đường chu văn an phường vĩnh lại.",
+              "evidence": "raw_ASR_cache_unverified_audio"
+            },
+            {
+              "video_id": "L21_V025",
+              "t_start": 627.0,
+              "t_end": 647.0,
+              "frame_id": 15759,
+              "idx": 20422,
+              "video_url": "https://youtube.com/watch?v=-YKaIUk1T0U",
+              "topic_hits": [],
+              "text": "đã thuê người hành hung tiểu thương tại cảng cá tắc cậu thuộc huyện châu thành tỉnh kiên giang công an đã tạm giữ hình sự 5 đối tượng để điều tra làm rõ về hành vi cố ý gây thương tích theo kết quả điều tra ban đầu sáng ngày 1/8 bà tô thị tuyết hằng sinh năm 1962 đang bán cá tại khu cảng cá tắc cậu thì bị một nhóm đối.",
+              "evidence": "raw_ASR_cache_unverified_audio"
+            }
+          ]
+        }
+      },
+      "candidate_in_cache_by_url": null,
+      "ground_truth_verified": false
+    },
+    {
+      "query_id": "Q12",
+      "title": "Tư liệu đô thị: Sài Gòn / TP.HCM",
+      "query": "Tìm phim tư liệu ghi lại nhịp sống đô thị tại trung tâm TP.HCM trong khoảng thập niên 1960–1970, với đường phố đông xe máy, hàng quán, người đi bộ và mặt tiền cửa hàng.",
+      "candidate_title": "Video clip Sài Gòn trước 1975 — YouTube",
+      "candidate_url": "https://www.youtube.com/watch?v=fyA8atTO_k8",
+      "lexical": {
+        "current": {
+          "term": "TP.HCM",
+          "code_ocr_frames": 2491,
+          "code_asr_frames": 0,
+          "raw_asr_segments": 0,
+          "raw_asr_videos": 0,
+          "topic_cooccurrence_segments": 0,
+          "examples": []
+        },
+        "historical": {
+          "term": "Sài Gòn",
+          "code_ocr_frames": 71,
+          "code_asr_frames": 0,
+          "raw_asr_segments": 9,
+          "raw_asr_videos": 3,
+          "topic_cooccurrence_segments": 0,
+          "examples": [
+            {
+              "video_id": "L21_V003",
+              "t_start": 19.0,
+              "t_end": 39.0,
+              "frame_id": 488,
+              "idx": 1937,
+              "video_url": "https://youtube.com/watch?v=JrDeTiLY0u8",
+              "topic_hits": [],
+              "text": "Thảo Cầm Viên Sài Gòn làm tiệc thôi nôi cho bé Hà Mã tên Ca ngôi xích đu này có thể ngắm toàn cảnh ba kênh sau khi yêu cầu các hồ thủy điện mở cửa xả lũ vào sáng 2/8 bộ trưởng bộ nông nghiệp và phát triển nông thôn lại.",
+              "evidence": "raw_ASR_cache_unverified_audio"
+            },
+            {
+              "video_id": "L21_V003",
+              "t_start": 152.0,
+              "t_end": 172.0,
+              "frame_id": 3816,
+              "idx": 2023,
+              "video_url": "https://youtube.com/watch?v=JrDeTiLY0u8",
+              "topic_hits": [],
+              "text": "đặng hùng thái thông tin việc xây dựng hệ thống tường ngăn trạm bơm nước là vấn đề phát sinh sau khi xảy ra vụ ngập một năm trước theo ông việc xây dựng này do các đơn vị liên quan như tư vấn thiết kế nhà thầu xây dựng cùng chung tay làm không sử dụng nguồn ngân sách từ dự án thảo cầm viên sài gòn tại.",
+              "evidence": "raw_ASR_cache_unverified_audio"
+            },
+            {
+              "video_id": "L21_V003",
+              "t_start": 171.0,
+              "t_end": 191.0,
+              "frame_id": 4320,
+              "idx": 2041,
+              "video_url": "https://youtube.com/watch?v=JrDeTiLY0u8",
+              "topic_hits": [],
+              "text": "công viên sài gòn tại quận một thành phố hồ chí minh vừa tổ chức bữa tiệc sinh nhật tròn 1 tuổi cho bé hà mã tên ca buổi lễ có sự tham gia của nhiều du khách ai nấy đều thấy thích thú khi chứng kiến khoảnh khắc hai mẹ con hà mã vui đùa ăn uống và cùng nhau lặn xuống nước bé hà mã tên ca chào đời vào ngày 3 tháng 8 năm hai.",
+              "evidence": "raw_ASR_cache_unverified_audio"
+            }
+          ]
+        }
+      },
+      "candidate_in_cache_by_url": null,
+      "ground_truth_verified": false
+    },
+    {
+      "query_id": "Q13",
+      "title": "Di tích lịch sử: Hội trường Thống Nhất / Dinh Độc Lập",
+      "query": "Tìm phóng sự về khách tham quan chụp ảnh trước cổng chính của một di tích lịch sử ở trung tâm TP.HCM, hiện được gọi là Hội trường Thống Nhất, đồng thời nhắc lại sự kiện xe tăng tiến vào khuôn viên ngày 30 tháng 4 năm 1975.",
+      "candidate_title": "Từ thành phố mang tên Bác: Tự hào, biết ơn, tin tưởng — VTV",
+      "candidate_url": "https://vtv.vn/video/tu-thanh-pho-mang-ten-bac-tu-hao-biet-on-tin-tuong-108692550.htm",
+      "lexical": {
+        "current": {
+          "term": "Hội trường Thống Nhất",
+          "code_ocr_frames": 0,
+          "code_asr_frames": 0,
+          "raw_asr_segments": 0,
+          "raw_asr_videos": 0,
+          "topic_cooccurrence_segments": 0,
+          "examples": []
+        },
+        "historical": {
+          "term": "Dinh Độc Lập",
+          "code_ocr_frames": 0,
+          "code_asr_frames": 0,
+          "raw_asr_segments": 0,
+          "raw_asr_videos": 0,
+          "topic_cooccurrence_segments": 0,
+          "examples": []
+        }
+      },
+      "candidate_in_cache_by_url": null,
+      "ground_truth_verified": false
+    },
+    {
+      "query_id": "Q14",
+      "title": "Query đối chứng: Công nghiệp hỗ trợ tại TP.HCM",
+      "query": "Tìm phóng sự về các doanh nghiệp sản xuất linh kiện và phát triển công nghiệp hỗ trợ tại TP.HCM, có cảnh dây chuyền máy móc và kỹ sư hoặc công nhân vận hành thiết bị.",
+      "candidate_title": "Phóng sự: Thành phố Hồ Chí Minh tạo đột phá ngành công nghiệp hỗ trợ — VTV",
+      "candidate_url": "https://vtv.vn/video/phong-su-thanh-pho-ho-chi-minh-tao-dot-pha-nganh-cong-nghiep-ho-tro-579709.htm",
+      "lexical": {
+        "current": {
+          "term": "TP.HCM",
+          "code_ocr_frames": 2491,
+          "code_asr_frames": 0,
+          "raw_asr_segments": 0,
+          "raw_asr_videos": 0,
+          "topic_cooccurrence_segments": 0,
+          "examples": []
+        },
+        "historical": {
+          "term": "TP.HCM",
+          "code_ocr_frames": 2491,
+          "code_asr_frames": 0,
+          "raw_asr_segments": 0,
+          "raw_asr_videos": 0,
+          "topic_cooccurrence_segments": 0,
+          "examples": []
+        }
+      },
+      "candidate_in_cache_by_url": null,
+      "ground_truth_verified": false
+    }
+  ],
+  "fusion_replays": [
+    {
+      "scenario": "visual_only",
+      "visual_input": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ],
+      "ocr_input": [],
+      "asr_input": [],
+      "top5": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "synthetic_target_rank": null,
+      "results": [
+        {
+          "idx": 1,
+          "video_id": "synthetic_1",
+          "score": 0.9
+        },
+        {
+          "idx": 2,
+          "video_id": "synthetic_2",
+          "score": 0.89
+        },
+        {
+          "idx": 3,
+          "video_id": "synthetic_3",
+          "score": 0.88
+        },
+        {
+          "idx": 4,
+          "video_id": "synthetic_4",
+          "score": 0.87
+        },
+        {
+          "idx": 5,
+          "video_id": "synthetic_5",
+          "score": 0.86
+        }
+      ],
+      "trace": [
+        {
+          "branch": "visual",
+          "k": 5
+        }
+      ]
+    },
+    {
+      "scenario": "same_frame_ocr_asr",
+      "visual_input": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ],
+      "ocr_input": [
+        7
+      ],
+      "asr_input": [
+        7
+      ],
+      "top5": [
+        7,
+        1,
+        2,
+        3,
+        4
+      ],
+      "synthetic_target_rank": 1,
+      "results": [
+        {
+          "idx": 7,
+          "video_id": "synthetic_target",
+          "score": 1.0
+        },
+        {
+          "idx": 1,
+          "video_id": "synthetic_1",
+          "score": 0.4226
+        },
+        {
+          "idx": 2,
+          "video_id": "synthetic_2",
+          "score": 0.4157
+        },
+        {
+          "idx": 3,
+          "video_id": "synthetic_3",
+          "score": 0.409
+        },
+        {
+          "idx": 4,
+          "video_id": "synthetic_4",
+          "score": 0.4025
+        }
+      ],
+      "trace": [
+        {
+          "branch": "visual",
+          "k": 120
+        },
+        {
+          "branch": "ocr",
+          "k": 120
+        },
+        {
+          "branch": "asr",
+          "k": 120
+        }
+      ]
+    },
+    {
+      "scenario": "target_missing_from_visual",
+      "visual_input": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        8,
+        9
+      ],
+      "ocr_input": [
+        7
+      ],
+      "asr_input": [
+        7
+      ],
+      "top5": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "synthetic_target_rank": null,
+      "results": [
+        {
+          "idx": 1,
+          "video_id": "synthetic_1",
+          "score": 1.0
+        },
+        {
+          "idx": 2,
+          "video_id": "synthetic_2",
+          "score": 0.9836
+        },
+        {
+          "idx": 3,
+          "video_id": "synthetic_3",
+          "score": 0.9677
+        },
+        {
+          "idx": 4,
+          "video_id": "synthetic_4",
+          "score": 0.9524
+        },
+        {
+          "idx": 5,
+          "video_id": "synthetic_5",
+          "score": 0.9375
+        }
+      ],
+      "trace": [
+        {
+          "branch": "visual",
+          "k": 120
+        },
+        {
+          "branch": "ocr",
+          "k": 120
+        },
+        {
+          "branch": "asr",
+          "k": 120
+        }
+      ]
+    },
+    {
+      "scenario": "asr_on_different_frame_same_video",
+      "visual_input": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ],
+      "ocr_input": [],
+      "asr_input": [
+        9
+      ],
+      "top5": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "synthetic_target_rank": null,
+      "results": [
+        {
+          "idx": 1,
+          "video_id": "synthetic_1",
+          "score": 1.0
+        },
+        {
+          "idx": 2,
+          "video_id": "synthetic_2",
+          "score": 0.9836
+        },
+        {
+          "idx": 3,
+          "video_id": "synthetic_3",
+          "score": 0.9677
+        },
+        {
+          "idx": 4,
+          "video_id": "synthetic_4",
+          "score": 0.9524
+        },
+        {
+          "idx": 5,
+          "video_id": "synthetic_5",
+          "score": 0.9375
+        }
+      ],
+      "trace": [
+        {
+          "branch": "visual",
+          "k": 120
+        },
+        {
+          "branch": "asr",
+          "k": 120
+        }
+      ]
+    },
+    {
+      "scenario": "lexical_only",
+      "visual_input": [],
+      "ocr_input": [
+        7
+      ],
+      "asr_input": [
+        7
+      ],
+      "top5": [
+        7
+      ],
+      "synthetic_target_rank": 1,
+      "results": [
+        {
+          "idx": 7,
+          "video_id": "synthetic_target",
+          "score": 1.0
+        }
+      ],
+      "trace": [
+        {
+          "branch": "ocr",
+          "k": 120
+        },
+        {
+          "branch": "asr",
+          "k": 120
+        }
+      ]
+    },
+    {
+      "scenario": "wrong_lexical_match",
+      "visual_input": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ],
+      "ocr_input": [
+        2
+      ],
+      "asr_input": [
+        2
+      ],
+      "top5": [
+        2,
+        1,
+        3,
+        4,
+        5
+      ],
+      "synthetic_target_rank": null,
+      "results": [
+        {
+          "idx": 2,
+          "video_id": "synthetic_2",
+          "score": 1.0
+        },
+        {
+          "idx": 1,
+          "video_id": "synthetic_1",
+          "score": 0.4097
+        },
+        {
+          "idx": 3,
+          "video_id": "synthetic_3",
+          "score": 0.3965
+        },
+        {
+          "idx": 4,
+          "video_id": "synthetic_4",
+          "score": 0.3902
+        },
+        {
+          "idx": 5,
+          "video_id": "synthetic_5",
+          "score": 0.3841
+        }
+      ],
+      "trace": [
+        {
+          "branch": "visual",
+          "k": 120
+        },
+        {
+          "branch": "ocr",
+          "k": 120
+        },
+        {
+          "branch": "asr",
+          "k": 120
+        }
+      ]
+    }
+  ]
+}

@@ -1,93 +1,78 @@
 import os
+from dotenv import load_dotenv
+load_dotenv()
+
+# Dinh tuyen cache cua HuggingFace va PyTorch truoc khi import transformers
+if os.getenv("HF_HOME"):
+    os.environ["HF_HOME"] = os.getenv("HF_HOME")
+if os.getenv("TRANSFORMERS_CACHE"):
+    os.environ["TRANSFORMERS_CACHE"] = os.getenv("TRANSFORMERS_CACHE")
+if os.getenv("TORCH_HOME"):
+    os.environ["TORCH_HOME"] = os.getenv("TORCH_HOME")
+os.environ["KMP_DUPLICATE_LIB_OK"] = "TRUE"
+
 import logging
 from typing import Optional
 import numpy as np
 import torch
 
-os.environ["KMP_DUPLICATE_LIB_OK"] = "TRUE"
 logger = logging.getLogger(__name__)
 
-from functools import lru_cache
+from app.domain.ports.embedding_port import EmbeddingPort
 
-# Khởi tạo dịch tự động Google Translator
+# Khởi tạo dịch tự động Google Translator (fallback an toàn, offline-friendly)
 _translator = None
+_translation_cache: dict[str, str] = {}
 
 
-@lru_cache(maxsize=4096)
-def translate_vi_to_en(text: str) -> str:
-    """Tự động phát hiện và dịch câu truy vấn Tiếng Việt sang Tiếng Anh chuẩn xác cho mô hình Text-Image (có LRU Cache)."""
+def _has_vietnamese_diacritics(text: str) -> bool:
+    """Kiểm tra chuỗi có chứa ký tự tiếng Việt hay không."""
+    vn_chars = "àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ"
+    low = text.lower()
+    return any(c in low for c in vn_chars)
+
+
+def translate_vi_to_en(query: str) -> str:
+    """Dịch câu truy vấn Tiếng Việt sang Tiếng Anh với bộ nhớ đệm (dùng deep_translator nếu có, fail-safe giữ nguyên)."""
     global _translator
-    if not text or not text.strip():
-        return text
-    clean_text = text.strip()
+    if not query or not str(query).strip():
+        return ""
+
+    clean_text = str(query).strip()
+    if not _has_vietnamese_diacritics(clean_text):
+        return clean_text
+
+    if clean_text in _translation_cache:
+        return _translation_cache[clean_text]
+
     try:
         if _translator is None:
             from deep_translator import GoogleTranslator
             _translator = GoogleTranslator(source='auto', target='en')
         translated = _translator.translate(clean_text)
-        if translated:
-            return translated
+        if translated and translated.strip():
+            res = translated.strip()
+            _translation_cache[clean_text] = res
+            return res
     except Exception as e:
-        logger.debug("Translation fallback (%s). Using original query.", e)
+        logger.debug("Translation skipped or unavailable: %s", e)
+
+    _translation_cache[clean_text] = clean_text
     return clean_text
 
 
-@lru_cache(maxsize=2048)
-def _augment_query_cached(clean_query: str, num: int, key: str) -> tuple[str, ...]:
-    """Hàm sinh câu thị giác Tiếng Việt qua Gemini được cache trong bộ nhớ."""
-    try:
-        from google import genai
-        client = genai.Client(api_key=key)
-        prompt = (
-            f"Bạn là chuyên gia thị giác AI cho cuộc thi AI Challenge.\n"
-            f"Hãy phân tích câu truy vấn sau: \"{clean_query}\"\n"
-            f"Nhiệm vụ:\n"
-            f"1. Lọc bỏ các từ đàm thoại hoặc mệnh lệnh (như 'Đoạn video về...', 'Hãy tìm chính xác...', 'phân cảnh...', 'cho biết...').\n"
-            f"2. Sinh {num} câu mô tả thị giác thuần túy bằng TIẾNG VIỆT súc tích nhất (tập trung vào con người, trang phục, hành động, đồ vật, bối cảnh) phục vụ tìm kiếm khung hình video.\n"
-            f"Trả về ĐÚNG các câu cách nhau bởi dấu #, không kèm bất kỳ giải thích nào khác."
-        )
-        gemini_model_cfg = os.getenv("GEMINI_MODEL", "gemini-3.7-flash").strip()
-        models_to_try = [gemini_model_cfg] if gemini_model_cfg else []
-        for m in ["gemini-3.7-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.5-flash", "gemini-3.6-flash"]:
-            if m not in models_to_try:
-                models_to_try.append(m)
-
-        for model_name in models_to_try:
-            try:
-                resp = client.models.generate_content(
-                    model=model_name,
-                    contents=prompt,
-                )
-                if resp and resp.text:
-                    raw = resp.text.strip()
-                    parts = [p.strip() for p in raw.split("#") if p.strip()]
-                    if parts:
-                        return tuple(parts[:num])
-            except Exception:
-                continue
-    except Exception as e:
-        logger.debug("Gemini query augmentation failed (%s). Using original query.", e)
-
-    return ()
+def translate_events_batch(events: list[str]) -> list[str]:
+    """Dịch toàn bộ chuỗi sự kiện E1..EN với cơ chế fail-fast và fallback tức thì."""
+    if not events:
+        return []
+    return [translate_vi_to_en(ev) for ev in events]
 
 
-def augment_query(query: str, num: int = 3, api_key: Optional[str] = None) -> list[str]:
-    """Sử dụng Gemini lọc bỏ từ đàm thoại thừa và sinh các câu mô tả thị giác biến thể bằng TIẾNG VIỆT súc tích."""
-    if not query or not query.strip():
-        return [query]
-
-    clean_query = query.strip()
-    augmented = [clean_query]
-    key = api_key or os.getenv("GEMINI_API_KEY", "")
-
-    if not key:
-        return augmented
-
-    cached_results = _augment_query_cached(clean_query, num, key)
-    if cached_results:
-        augmented.extend(list(cached_results))
-
-    return list(dict.fromkeys(augmented))
+def augment_query(query: str, num: int = 3, **kwargs) -> list[str]:
+    """Trả về danh sách câu truy vấn (offline deterministic, không phụ thuộc cloud API bên ngoài)."""
+    if not query or not str(query).strip():
+        return [query] if query is not None else [""]
+    return [str(query).strip()]
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -95,7 +80,7 @@ def augment_query(query: str, num: int = 3, api_key: Optional[str] = None) -> li
 # Checkpoint: jinaai/jina-embeddings-v5-omni-small (hoặc v3 fallback)
 # Hỗ trợ đa ngôn ngữ trực tiếp (kể cả Tiếng Việt)
 # ─────────────────────────────────────────────────────────────────────────────
-class JinaEncoder:
+class JinaEncoder(EmbeddingPort):
     """Mô hình mã hóa văn bản Jina Embeddings v5/v3 (1024d) chuẩn xác."""
 
     def __init__(self, model_name: str = "jinaai/jina-embeddings-v5-omni-small", device: Optional[str] = None):
@@ -106,22 +91,39 @@ class JinaEncoder:
         self._load_model()
 
     def _load_model(self):
-        logger.info("⏳ Đang nạp checkpoint Jina Embeddings (%s) vào RAM...", self.model_name)
+        logger.info("[LOAD] Dang nap checkpoint Jina Embeddings (%s) vao RAM...", self.model_name)
         try:
             from transformers import AutoModel
-            self.model = AutoModel.from_pretrained(
-                self.model_name,
-                trust_remote_code=True,
-                torch_dtype=torch.float16 if torch.cuda.is_available() else torch.float32,
-                low_cpu_mem_usage=True,
-            )
+            target_dtype = torch.float16 if torch.cuda.is_available() else torch.float32
+            
+            # 1. Thu nap offline voi local_files_only=True de tranh bi treo do HuggingFace network rate limit
+            try:
+                self.model = AutoModel.from_pretrained(
+                    self.model_name,
+                    trust_remote_code=True,
+                    local_files_only=True,
+                    dtype=target_dtype,
+                    low_cpu_mem_usage=False,
+                )
+                logger.info("[OK] Jina model '%s' da nap offline thanh cong tu local cache!", self.model_name)
+            except Exception as offline_err:
+                logger.warning("[FALLBACK] Khong the nap Jina offline (%s), dang thu ket noi online...", offline_err)
+                self.model = AutoModel.from_pretrained(
+                    self.model_name,
+                    trust_remote_code=True,
+                    local_files_only=False,
+                    dtype=target_dtype,
+                    low_cpu_mem_usage=False,
+                )
+                logger.info("[OK] Jina model '%s' da tai va nap thanh cong!", self.model_name)
+
             if self.device != "cpu":
                 self.model = self.model.to(self.device)
             self.model.eval()
-            logger.info("✅ Jina model '%s' (1024d) đã nạp thành công vào RAM!", self.model_name)
+            logger.info("[READY] Jina model '%s' (1024d) da san sang tren RAM!", self.model_name)
         except Exception as e:
-            logger.error("❌ Lỗi khi nạp Jina Encoder: %s", e)
-            raise RuntimeError(f"Không thể khởi tạo JinaEncoder: {e}")
+            logger.error("[ERROR] Loi khi nap Jina Encoder: %s", e)
+            raise RuntimeError(f"Khong the khoi tao JinaEncoder: {e}")
 
     def encode_text(self, queries: list[str]) -> np.ndarray:
         """Mã hóa danh sách câu truy vấn thành vector đặc trưng 1024 chiều chuẩn hóa L2."""
@@ -156,7 +158,7 @@ class JinaEncoder:
 # Checkpoint: hf-hub:timm/PE-Core-bigG-14-448
 # Cần dịch câu Tiếng Việt sang Tiếng Anh
 # ─────────────────────────────────────────────────────────────────────────────
-class ClipEncoder:
+class ClipEncoder(EmbeddingPort):
     """Mô hình mã hóa văn bản OpenCLIP PE-Core-bigG-14-448 (1280d) chuẩn xác."""
 
     def __init__(self, model_name: str = "hf-hub:timm/PE-Core-bigG-14-448", device: Optional[str] = None):
@@ -203,7 +205,7 @@ class ClipEncoder:
 # Checkpoint: weights/beit3_large_itc_patch16_224.pth
 # Tokenizer: beit3.spm qua XLMRobertaTokenizer
 # ─────────────────────────────────────────────────────────────────────────────
-class BEiT3Encoder:
+class BEiT3Encoder(EmbeddingPort):
     """Mô hình mã hóa văn bản BEiT-3 (1024d) chuẩn xác."""
 
     def __init__(

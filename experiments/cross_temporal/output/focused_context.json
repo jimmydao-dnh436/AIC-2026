@@ -1,0 +1,100 @@
+{
+  "source": "read_only_local_mongodb",
+  "context_video": "L30_V073",
+  "asr_context": [
+    {
+      "frame_start": 0,
+      "frame_end": 500,
+      "video_id": "L30_V073",
+      "id": 3107300000,
+      "t_end": 20.0,
+      "t_start": 0.0,
+      "text": "ngày chưa lập gia đình tôi bất chấp tham gia khám bệnh thiện nguyện chỉ cần thiết thông báo con."
+    },
+    {
+      "frame_start": 475,
+      "frame_end": 975,
+      "video_id": "L30_V073",
+      "id": 3107300001,
+      "t_end": 39.0,
+      "t_start": 19.0,
+      "text": "chỉ cần thiết thông báo có chuyến đi là tôi đăng ký giờ có gia đình có con nhỏ những chuyến thiện nguyện tôi tham gia ít đi nhưng chỉ cần có thời gian rảnh là vẫn bất chấp chẳng quan tâm nào khám ở đâu cuối tuần rồi tôi tham gia khám bệnh ở Bến Tre."
+    },
+    {
+      "frame_start": 950,
+      "frame_end": 1450,
+      "video_id": "L30_V073",
+      "id": 3107300002,
+      "t_end": 58.0,
+      "t_start": 38.0,
+      "text": "cũng thiệt may mắn vì tôi chưa từng được tới bến tre bao giờ biết đây là xứ dừa nhưng tôi vẫn không nghĩ là có những dải xanh mướt mắt có những đặc sản ngon lành đến vậy bến tre cho tôi cảm giác yên bình người dân thì hào sảng nhiệt tình cho tôi một cảm giác rất là dễ chịu."
+    },
+    {
+      "frame_start": 1425,
+      "frame_end": 1925,
+      "video_id": "L30_V073",
+      "id": 3107300003,
+      "t_end": 77.0,
+      "t_start": 57.0,
+      "text": "tôi luôn cảm thấy mỗi chuyến đi khám bệnh là một cơ hội mà tôi có thể thả mình thư giãn tạm xa bệnh viện nơi chiếm hết hai phần ba thời gian của tôi mỗi ngày tạm xa gia đình để tôi có một quãng trời chỉ có riêng mình mặc dù vẫn là khám bệnh vẫn là công việc hàng ngày."
+    },
+    {
+      "frame_start": 1900,
+      "frame_end": 2400,
+      "video_id": "L30_V073",
+      "id": 3107300004,
+      "t_end": 96.0,
+      "t_start": 76.0,
+      "text": "điều đó vẫn là công việc hàng ngày của tôi nhưng khám bệnh thiện nguyện thì luôn cho tôi một tâm thế khác có cố tiền thì cũng không thể nào giống cái cảm giác như là một bác sĩ ở bệnh viện được bệnh nhân của tôi ở những chuyến công tác đặc biệt này đa số là những cô chú anh chị có hoàn cảnh khó."
+    },
+    {
+      "frame_start": 2375,
+      "frame_end": 2875,
+      "video_id": "L30_V073",
+      "id": 3107300005,
+      "t_end": 115.0,
+      "t_start": 95.0,
+      "text": "bị có hoàn cảnh khó khăn và tất nhiên là có bệnh ở lần khám bệnh đầu tiên tôi sửng sốt khi có bệnh năm năm mươi sáu mươi tuổi mà vẫn chưa từng tới bệnh viện để khám ốm đau cảm sốt thì tránh tự khỏi nặng lắm thì ra tiệm thuốc tây cắt mấy ngày về uống."
+    },
+    {
+      "frame_start": 2850,
+      "video_id": "L30_V073",
+      "frame_end": 3350,
+      "id": 3107300006,
+      "t_end": 134.0,
+      "t_start": 114.0,
+      "text": "trong mắt của họ bệnh viện là một thứ gì đó rất rất là tốn tiền người bệnh của tôi đa số là huyết áp cao xương khớp cũng không còn linh hoạt nữa và có cả những ca bệnh nặng về tim về thận mà chúng tôi phải yêu cầu bệnh nhân trực tiếp đi bệnh viện tuyến đầu không có bảo hiểm y tế."
+    },
+    {
+      "frame_end": 3825,
+      "video_id": "L30_V073",
+      "frame_start": 3325,
+      "id": 3107300007,
+      "t_end": 153.0,
+      "t_start": 133.0,
+      "text": "không có bảo hiểm y tế hay chưa có tiền thì nhờ bệnh viện vận động tài trợ sau tôi từng bị cuốn theo cảm xúc đồng cảm với bệnh nhân quá thành ra day dứt thương bệnh nhân hoài nhưng sau này tâm lý tôi vững vàng hơn rất nhiều tôi ùa đến với những người bệnh của tôi."
+    },
+    {
+      "frame_end": 4300,
+      "video_id": "L30_V073",
+      "frame_start": 3800,
+      "id": 3107300008,
+      "t_end": 172.0,
+      "t_start": 152.0,
+      "text": "bất chấp đúng nghĩa không cần biết là đi tỉnh nào khám cho ai sẽ có danh mục thuốc gì được cho chỉ cần có thời gian rảnh là tôi sẽ đi chỉ với một tâm thế là mong mọi người luôn được mạnh khỏe có bệnh thì sẽ được chữa trị thực lòng mà nói tôi không mong."
+    },
+    {
+      "frame_end": 4775,
+      "frame_start": 4275,
+      "video_id": "L30_V073",
+      "id": 3107300009,
+      "t_end": 191.0,
+      "t_start": 171.0,
+      "text": "anh nói tôi không mong cầu dựng lại điều gì ở những chuyến đi này nhưng những sự cảm kích tôn trọng của người bệnh dành cho chúng tôi sự tử tế đón tiếp đoàn tôi cảm thấy mình có giá trị và nhìn người bệnh an tâm ra về nhìn những đứa trẻ có quà bánh tôi lại cảm thấy rất hạnh."
+    }
+  ],
+  "ocr_video_counts": {
+    "M08_V011": 0,
+    "M10_V013": 0
+  }
+}

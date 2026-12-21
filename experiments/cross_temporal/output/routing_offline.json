@@ -1,0 +1,194 @@
+{
+  "scope": "Routing and lexical matches only; no verified event relevance or live visual inference",
+  "results": [
+    {
+      "query_id": "Q01",
+      "query": "Tìm phóng sự quay các nghệ nhân Chăm tại một làng gốm ở phía nam tỉnh Khánh Hòa hiện nay, cảnh người thợ tạo hình bình và nồi đất bằng tay, xoay quanh khối đất rồi nung gốm ngoài trời.",
+      "visual_context": "Tìm phóng sự quay các nghệ nhân Chăm tại một làng gốm ở phía nam tỉnh , cảnh người thợ tạo hình bình và nồi đất bằng tay, xoay quanh khối đất rồi nung gốm ngoài trời",
+      "historical_entities": [
+        {
+          "designation": "Ninh Thuận",
+          "confidence": 0.85,
+          "source_entity": "Khánh Hòa",
+          "relation_type": "merged-into"
+        }
+      ],
+      "seconds": 0.009
+    },
+    {
+      "query_id": "Q02",
+      "query": "Tìm phóng sự thời sự về công tác chuẩn bị xây dựng nhà máy điện hạt nhân tại khu vực duyên hải phía nam tỉnh Khánh Hòa hiện nay, tập trung vào địa điểm dự kiến xây dựng và hoạt động khảo sát, quy hoạch.",
+      "visual_context": "Tìm phóng sự thời sự về công tác chuẩn bị xây dựng nhà máy điện hạt nhân tại khu vực duyên hải phía nam tỉnh , tập trung vào địa điểm dự kiến xây dựng và hoạt động khảo sát, quy hoạch",
+      "historical_entities": [
+        {
+          "designation": "Ninh Thuận",
+          "confidence": 0.85,
+          "source_entity": "Khánh Hòa",
+          "relation_type": "merged-into"
+        }
+      ],
+      "seconds": 0.0
+    },
+    {
+      "query_id": "Q03",
+      "query": "Tìm vlog đi dọc bờ biển có các khối đá bazan nhiều cạnh xếp sát nhau như tổ ong, người dẫn ghé một điểm bán hải sản và trải nghiệm bắt hoặc mua ghẹ gần thắng cảnh ven biển thuộc tỉnh Đắk Lắk hiện nay.",
+      "visual_context": "Tìm vlog đi dọc bờ biển có các khối đá bazan nhiều cạnh xếp sát nhau như tổ ong, người dẫn ghé một điểm bán hải sản và trải nghiệm bắt hoặc mua ghẹ gần thắng cảnh ven biển thuộc tỉnh",
+      "historical_entities": [
+        {
+          "designation": "Phú Yên",
+          "confidence": 0.85,
+          "source_entity": "Đắk Lắk",
+          "relation_type": "merged-into"
+        }
+      ],
+      "seconds": 0.0
+    },
+    {
+      "query_id": "Q04",
+      "query": "Tìm phóng sự ngắn về làng nghề ven đô có người dân chăm sóc những luống rau xanh và nghệ nhân làm đèn lồng nhiều màu tại khu vực Hội An, thuộc thành phố Đà Nẵng hiện nay.",
+      "visual_context": "Tìm phóng sự ngắn về làng nghề ven đô có người dân chăm sóc những luống rau xanh và nghệ nhân làm đèn lồng nhiều màu tại khu vực Hội An, thuộc thành phố",
+      "historical_entities": [
+        {
+          "designation": "Quảng Nam",
+          "confidence": 0.85,
+          "source_entity": "Đà Nẵng",
+          "relation_type": "merged-into"
+        }
+      ],
+      "seconds": 0.001
+    },
+    {
+      "query_id": "Q05",
+      "query": "Tìm bản tin về một người đàn ông vào vườn điều đốt lá và dọn rác, sau đó được phát hiện tử vong gần khu vực vườn điều bị cháy, tại địa bàn tỉnh Đồng Nai hiện nay.",
+      "visual_context": "Tìm bản tin về một người đàn ông vào vườn điều đốt lá và dọn rác, sau đó được phát hiện tử vong gần khu vực vườn điều bị cháy, tại địa bàn tỉnh",
+      "historical_entities": [
+        {
+          "designation": "Bình Phước",
+          "confidence": 0.85,
+          "source_entity": "Đồng Nai",
+          "relation_type": "merged-into"
+        }
+      ],
+      "seconds": 0.002
+    },
+    {
+      "query_id": "Q06",
+      "query": "Tìm phóng sự về việc quy hoạch không gian phát triển công nghiệp, mở rộng các nhà máy và khu công nghiệp ở khu vực phía bắc hoặc đông bắc TP.HCM hiện nay.",
+      "visual_context": "Tìm phóng sự về việc quy hoạch không gian phát triển công nghiệp, mở rộng các nhà máy và khu công nghiệp ở khu vực phía bắc hoặc đông bắc",
+      "historical_entities": [
+        {
+          "designation": "Bình Dương",
+          "confidence": 0.85,
+          "source_entity": "TP.HCM",
+          "relation_type": "merged-into"
+        }
+      ],
+      "seconds": 0.001
+    },
+    {
+      "query_id": "Q07",
+      "query": "Tìm vlog đời sống ghi lại hành trình đi bộ dọc bờ biển, có cảnh các ki-ốt hoặc nhà hàng ven biển, người dân dạo biển và người quay di chuyển giữa các khu vực bãi tắm tại vùng ven biển TP.HCM hiện nay.",
+      "visual_context": "Tìm vlog đời sống ghi lại hành trình đi bộ dọc bờ biển, có cảnh các ki-ốt hoặc nhà hàng ven biển, người dân dạo biển và người quay di chuyển giữa các khu vực bãi tắm tại vùng ven biển",
+      "historical_entities": [
+        {
+          "designation": "Vũng Tàu",
+          "confidence": 0.85,
+          "source_entity": "TP.HCM",
+          "relation_type": "part-of"
+        }
+      ],
+      "seconds": 0.001
+    },
+    {
+      "query_id": "Q08",
+      "query": "Tìm phóng sự tổng kết quá trình thay đổi kinh tế, hạ tầng và đời sống nông thôn trong khoảng 15 năm ở phần địa bàn thuộc thành phố Cần Thơ hiện nay.",
+      "visual_context": "Tìm phóng sự tổng kết quá trình thay đổi kinh tế, hạ tầng và đời sống nông thôn trong khoảng 15 năm ở phần địa bàn thuộc thành phố",
+      "historical_entities": [
+        {
+          "designation": "Hậu Giang",
+          "confidence": 0.85,
+          "source_entity": "Cần Thơ",
+          "relation_type": "merged-into"
+        }
+      ],
+      "seconds": 0.001
+    },
+    {
+      "query_id": "Q09",
+      "query": "Tìm phóng sự phong cảnh ven biển có hàng chục tua-bin gió màu trắng dựng gần mặt nước, các tua-bin trải dài theo bờ biển và có cảnh quan sát từ xa tại khu vực thuộc tỉnh Cà Mau hiện nay.",
+      "visual_context": "Tìm phóng sự phong cảnh ven biển có hàng chục tua-bin gió màu trắng dựng gần mặt nước, các tua-bin trải dài theo bờ biển và có cảnh quan sát từ xa tại khu vực thuộc tỉnh",
+      "historical_entities": [
+        {
+          "designation": "Bạc Liêu",
+          "confidence": 0.85,
+          "source_entity": "Cà Mau",
+          "relation_type": "merged-into"
+        }
+      ],
+      "seconds": 0.001
+    },
+    {
+      "query_id": "Q10",
+      "query": "Tìm phóng sự về đời sống gắn với cây dừa, có cảnh người dân thu hoạch dừa và giới thiệu sản phẩm, vật dụng hoặc nghề truyền thống được tạo ra từ cây dừa ở khu vực thuộc tỉnh Vĩnh Long hiện nay.",
+      "visual_context": "Tìm phóng sự về đời sống gắn với cây dừa, có cảnh người dân thu hoạch dừa và giới thiệu sản phẩm, vật dụng hoặc nghề truyền thống được tạo ra từ cây dừa ở khu vực thuộc tỉnh",
+      "historical_entities": [
+        {
+          "designation": "Bến Tre",
+          "confidence": 0.85,
+          "source_entity": "Vĩnh Long",
+          "relation_type": "merged-into"
+        }
+      ],
+      "seconds": 0.001
+    },
+    {
+      "query_id": "Q11",
+      "query": "Tìm bản tin về một hòn đảo thuộc tỉnh An Giang hiện nay có tốc độ tăng trưởng du lịch nhanh, thu hút nhiều khách quốc tế và phát triển hệ thống cơ sở lưu trú, nghỉ dưỡng ven biển.",
+      "visual_context": "Tìm bản tin về một hòn đảo thuộc tỉnh có tốc độ tăng trưởng du lịch nhanh, thu hút nhiều khách quốc tế và phát triển hệ thống cơ sở lưu trú, nghỉ dưỡng ven biển",
+      "historical_entities": [
+        {
+          "designation": "Kiên Giang",
+          "confidence": 0.85,
+          "source_entity": "An Giang",
+          "relation_type": "merged-into"
+        }
+      ],
+      "seconds": 0.001
+    },
+    {
+      "query_id": "Q12",
+      "query": "Tìm phim tư liệu ghi lại nhịp sống đô thị tại trung tâm TP.HCM trong khoảng thập niên 1960–1970, với đường phố đông xe máy, hàng quán, người đi bộ và mặt tiền cửa hàng.",
+      "visual_context": "Tìm phim tư liệu ghi lại nhịp sống đô thị tại trung tâm trong khoảng thập niên 1960–1970, với đường phố đông xe máy, hàng quán, người đi bộ và mặt tiền cửa hàng",
+      "historical_entities": [
+        {
+          "designation": "Sài Gòn",
+          "confidence": 0.85,
+          "source_entity": "TP.HCM",
+          "relation_type": "historical-alias"
+        }
+      ],
+      "seconds": 0.001
+    },
+    {
+      "query_id": "Q13",
+      "query": "Tìm phóng sự về khách tham quan chụp ảnh trước cổng chính của một di tích lịch sử ở trung tâm TP.HCM, hiện được gọi là Hội trường Thống Nhất, đồng thời nhắc lại sự kiện xe tăng tiến vào khuôn viên ngày 30 tháng 4 năm 1975.",
+      "visual_context": "Tìm phóng sự về khách tham quan chụp ảnh trước cổng chính của một di tích lịch sử ở trung tâm TP.HCM, hiện được gọi là , đồng thời nhắc lại sự kiện xe tăng tiến vào khuôn viên ngày 30 tháng 4 năm 1975",
+      "historical_entities": [
+        {
+          "designation": "Dinh Độc Lập",
+          "confidence": 0.85,
+          "source_entity": "Hội trường Thống Nhất",
+          "relation_type": "historical-alias"
+        }
+      ],
+      "seconds": 0.001
+    },
+    {
+      "query_id": "Q14",
+      "query": "Tìm phóng sự về các doanh nghiệp sản xuất linh kiện và phát triển công nghiệp hỗ trợ tại TP.HCM, có cảnh dây chuyền máy móc và kỹ sư hoặc công nhân vận hành thiết bị.",
+      "visual_context": "Tìm phóng sự về các doanh nghiệp sản xuất linh kiện và phát triển công nghiệp hỗ trợ tại TP.HCM, có cảnh dây chuyền máy móc và kỹ sư hoặc công nhân vận hành thiết bị.",
+      "historical_entities": [],
+      "seconds": 0.001
+    }
+  ]
+}

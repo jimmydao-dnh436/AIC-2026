@@ -58,3 +58,5 @@ weights/
 *.onnx
 
 scripts/
+# Generated local fallback cache (rebuilt from MongoDB data, not source)
+data/local_cache/
